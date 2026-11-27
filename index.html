@@ -1,0 +1,2227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saved Places Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f6f3ee; --panel:#fffdf9; --ink:#1f1d1a; --muted:#6f6a62; --line:#e6e0d6;
+    --accent:#d9480f; --accent-ink:#fff; --chip:#efe9df; --ok:#2b8a3e; --warn:#e8590c;
+    font-family:"DM Sans",system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink)}
+  body{height:100vh;overflow:hidden}
+  #mapwrap{position:fixed;inset:0}
+  #map{height:100%;width:100%}
+  /* floating search bar */
+  #topbar{position:fixed;top:12px;left:12px;right:12px;z-index:1100;display:flex;gap:8px;align-items:center;flex-wrap:wrap;pointer-events:none}
+  #topbar > *{pointer-events:auto}
+  .tb{box-shadow:0 2px 10px rgba(0,0,0,.18);border-color:transparent !important;height:42px;border-radius:12px;background:#fff;font-weight:600}
+  select.tb{padding:0 10px}
+  .searchbox{flex:1 1 280px;max-width:560px;display:flex;align-items:center;gap:6px;background:#fff;border-radius:12px;padding:0 10px;height:42px;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+  .searchbox input{border:0 !important;flex:1;font-size:15px;padding:0 !important;background:transparent;outline:none;box-shadow:none}
+  #status{cursor:pointer}
+  .x{border:0;background:transparent;font-size:15px;color:var(--muted);padding:4px 6px;cursor:pointer}
+  .fbadge{background:var(--accent);color:#fff;border-radius:999px;font-size:11px;padding:1px 6px;margin-left:2px}
+  .fbadge:empty{display:none}
+  /* drawer */
+  #panel{position:fixed;top:66px;left:12px;bottom:12px;width:430px;max-width:calc(100vw - 24px);z-index:1050;background:var(--panel);
+    border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.25);display:flex;flex-direction:column;min-height:0;overflow:hidden;
+    transform:translateX(calc(-100% - 30px));transition:transform .22s ease}
+  #panel.open{transform:none}
+  .drawer-head{display:flex;align-items:center;justify-content:space-between;padding:8px 10px 8px 14px;border-bottom:1px solid var(--line)}
+  .dtabs{display:flex;gap:4px}
+  .dtab{padding:7px 12px;border-radius:9px;cursor:pointer;font-size:13.5px;font-weight:600;color:var(--muted)}
+  .dtab.on{background:var(--ink);color:#fff}
+  .dtab b{font-weight:600;opacity:.75}
+  .pane{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto}
+  .pane[hidden]{display:none}
+  #pane-places #list{flex:1;min-height:0;overflow:auto}
+  .section.slim{padding:8px 16px}
+  .section.slim .tabs{margin-top:4px}
+  /* status as a floating pill */
+  #status{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:1200;background:rgba(31,29,26,.92);color:#fff;
+    padding:9px 14px;border-radius:12px;font-size:12.5px;max-width:min(680px,92vw);box-shadow:0 6px 20px rgba(0,0,0,.25);margin:0}
+  #status:empty{display:none}
+  #lock{position:fixed;inset:0;z-index:5000;background:rgba(246,243,238,.97);display:none;align-items:center;justify-content:center;padding:16px;overflow:auto}
+  #lock.show{display:flex}
+  #lock .card{max-width:440px;width:100%}
+  #lock form{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+  #lock input[type=text],#lock input[type=password]{width:100%;font-size:15px;padding:10px 12px}
+  #lock .primary{justify-content:center;padding:10px}
+  .lk-logo{font-size:34px}
+  #syncBadge[data-state=error]{color:var(--warn)}
+  #syncBadge{font-weight:500;font-size:12.5px}
+  .leaflet-top{top:62px}
+  header{padding:18px 20px 12px;border-bottom:1px solid var(--line)}
+  h1{font-size:20px;margin:0 0 2px;letter-spacing:-.01em}
+  .sub{color:var(--muted);font-size:13px;margin:0}
+  .section{padding:12px 20px;border-bottom:1px solid var(--line)}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  button,.btn{font:inherit;font-size:13px;font-weight:500;border:1px solid var(--line);background:#fff;color:var(--ink);
+    padding:7px 12px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+  button:hover,.btn:hover{border-color:#cfc6b8}
+  button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  button.primary:hover{filter:brightness(.95)}
+  button:disabled{opacity:.5;cursor:default}
+  input[type=text],select,textarea{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:9px;padding:7px 10px;background:#fff;color:var(--ink)}
+  input[type=text]{flex:1;min-width:0}
+  label.small{font-size:12px;color:var(--muted)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{font-size:12px;padding:4px 9px;border-radius:999px;background:var(--chip);border:1px solid transparent;cursor:pointer;user-select:none}
+  .chip.off{opacity:.4}
+  .tabs{display:flex;gap:4px;margin-top:10px}
+  .tab{font-size:12.5px;padding:5px 10px;border-radius:8px;cursor:pointer;color:var(--muted)}
+  .tab.on{background:var(--ink);color:#fff}
+  #list{overflow:auto;flex:1;min-height:0}
+  .item{display:grid;grid-template-columns:44px 1fr auto;gap:10px;padding:10px 20px;border-bottom:1px solid var(--line);cursor:pointer;align-items:center}
+  .item:hover{background:#faf6ef}
+  .thumb{width:44px;height:44px;border-radius:10px;background:var(--chip);display:grid;place-items:center;font-size:22px;overflow:hidden}
+  .thumb img{width:100%;height:100%;object-fit:cover}
+  .item .t{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .item .m{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .badge{font-size:10.5px;padding:2px 7px;border-radius:999px;background:var(--chip);color:var(--muted);white-space:nowrap}
+  .badge.need{background:#fff0e6;color:var(--warn)}
+  .src{font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+  .src.instagram{color:#c13584}.src.facebook{color:#1877f2}.src.google{color:#188038}
+  .badge.gsaved{background:#e6f4ea;color:#188038}
+  .empty{padding:28px 20px;color:var(--muted);font-size:13.5px;line-height:1.5}
+  details{font-size:13px}
+  details summary{cursor:pointer;font-weight:600;padding:2px 0}
+  details ol{padding-left:18px;margin:8px 0;line-height:1.55;color:#3d3a35}
+  code{background:var(--chip);padding:1px 5px;border-radius:5px;font-size:12px}
+  textarea.code{width:100%;height:90px;font-family:ui-monospace,Menlo,monospace;font-size:11px}
+
+  /* markers */
+  .pin{width:34px;height:34px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);display:grid;place-items:center;
+    box-shadow:0 2px 6px rgba(0,0,0,.3);border:2px solid #fff}
+  .pin span{transform:rotate(45deg);font-size:17px;line-height:1}
+  .pin.approx{border:2px dashed #fff;box-shadow:0 0 0 2px rgba(0,0,0,.25)}
+  .leaflet-popup-content{margin:12px 14px;font-family:"DM Sans",system-ui,sans-serif}
+  .pop{width:240px}
+  .pop img{width:100%;height:150px;object-fit:cover;border-radius:8px;margin-bottom:8px;display:block}
+  .pop .pn{font-weight:700;font-size:14px}
+  .pop .pa{color:var(--muted);font-size:12px;margin:2px 0 6px}
+  .pop .pc{font-size:12px;max-height:72px;overflow:auto;white-space:pre-wrap;color:#3d3a35}
+  .pop .pb{display:flex;gap:6px;margin-top:8px}
+  .pop a.btn{text-decoration:none}
+
+  /* modal */
+  #modal{position:fixed;inset:0;background:rgba(20,18,15,.45);display:none;align-items:center;justify-content:center;z-index:2000;padding:16px}
+  #modal.show{display:flex}
+  .card{background:var(--panel);border-radius:16px;width:min(520px,100%);max-height:90vh;overflow:auto;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+  .card h2{font-size:16px;margin:0 0 4px}
+  .cap{font-size:12.5px;color:#3d3a35;background:#faf6ef;border-radius:10px;padding:8px 10px;max-height:120px;overflow:auto;white-space:pre-wrap;margin:8px 0}
+  .results{margin-top:8px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .res{padding:8px 10px;font-size:13px;cursor:pointer;border-bottom:1px solid var(--line)}
+  .res:last-child{border-bottom:0}
+  .res:hover{background:#faf6ef}
+  .res small{display:block;color:var(--muted)}
+  .hint{font-size:12px;color:var(--muted);margin-top:6px}
+  .picking #map{cursor:crosshair}
+
+  @media (max-width:760px){
+    #topbar{top:8px;left:8px;right:8px;gap:6px}
+    .searchbox{order:-1;flex:1 1 100%;max-width:none}
+    .tb{height:38px;font-size:12.5px;padding:0 9px}
+    #topbar{flex-wrap:wrap}
+    #topbar .tb{flex:0 1 auto;min-width:0}
+    #stayBtn{max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+    select.tb{max-width:27vw}
+    .lbl{display:none}
+    #status{bottom:auto;top:104px}
+    .leaflet-top{top:104px}
+    #panel{top:auto;left:0;right:0;bottom:0;width:auto;max-width:none;height:80vh;border-radius:18px 18px 0 0;transform:translateY(105%)}
+    #panel.open{transform:none}
+  }
+  .chip.on{background:var(--ink);color:#fff}
+  .tagline{font-size:11.5px;margin-top:4px;display:flex;flex-wrap:wrap;gap:4px}
+  .tag{background:var(--chip);border-radius:999px;padding:1px 7px}
+  .dist{font-weight:600;color:var(--ink)}
+  .base-pin{width:30px;height:30px;border-radius:8px;background:#111;color:#fff;display:grid;place-items:center;font-size:17px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+  #dishChips .chip,#whenChips .chip{font-size:11.5px;padding:3px 8px}
+  .chips .more{color:var(--muted);cursor:pointer;font-size:12px;padding:3px 4px}
+</style>
+</head>
+<body>
+<main id="mapwrap"><div id="map"></div></main>
+
+<div id="topbar">
+  <button id="listToggle" class="tb" title="Show the list of places">☰ <span id="listCount">Places</span></button>
+  <div class="searchbox">
+    <span class="sicon">🔍</span>
+    <input id="search" type="text" autocomplete="off" placeholder="Search e.g. pad thai near Koh Samui">
+    <button id="searchClear" class="x" title="Clear search" style="display:none">✕</button>
+  </div>
+  <button id="stayBtn" class="tb" title="Only show places near your hotel, a beach, an island…">📍 Near…</button>
+  <select id="radiusSel" class="tb" title="How far from there">
+    <option value="0">Any distance</option><option value="500">500 m</option><option value="1000">1 km</option>
+    <option value="2000">2 km</option><option value="3000">3 km</option><option value="5000">5 km</option><option value="10000">10 km</option>
+    <option value="15000">15 km</option><option value="25000">25 km</option><option value="50000">50 km</option>
+  </select>
+  <button id="syncBadge" class="tb" style="display:none" onclick="flush()">☁</button>
+  <button id="filtersToggle" class="tb" title="Filters, import and settings">⚙<span class="lbl"> Filters</span> <span id="filterBadge" class="fbadge"></span></button>
+</div>
+<div id="status"></div>
+<div id="lock"><div id="lockCard" class="card"></div></div>
+
+<aside id="panel">
+  <div class="drawer-head">
+    <div class="dtabs"><div class="dtab on" data-pane="places">Places <b id="placesN"></b></div><div class="dtab" data-pane="setup">Filters &amp; import</div></div>
+    <div class="row" style="gap:2px"><button id="lockBtn" class="x" title="Lock (needs your password to open again)" style="display:none">🔒</button><button id="panelClose" class="x" title="Close">✕</button></div>
+  </div>
+  <div class="pane" id="pane-places">
+    <div class="section slim">
+      <div class="row" id="locateBar" style="display:none;margin-bottom:6px"><button id="locateBtn2" class="primary" style="flex:1;justify-content:center"></button></div>
+      <div class="row"><select id="listSel" style="display:none;max-width:60%"></select></div>
+    <div class="tabs" id="tabs">
+      <div class="tab on" data-v="all">All</div>
+      <div class="tab" data-v="mapped">On map</div>
+      <div class="tab" data-v="need">Needs a place</div>
+      <div class="tab" data-v="notgoogle" id="notGoogleTab" style="display:none" title="Reel places you haven't saved in Google Maps yet">Not in Google</div>
+      <div class="tab" data-v="hidden" id="hiddenTab" style="display:none">Hidden</div>
+    </div>
+    </div>
+    <div id="list"></div>
+  </div>
+  <div class="pane" id="pane-setup" hidden>
+  <header>
+    <h1>📍 Saved Places Map</h1>
+    <p class="sub">Your saved Instagram &amp; Facebook reels, on a map.</p>
+  </header>
+  <div class="section">
+    <div class="row">
+      <label class="btn primary" style="background:var(--accent);color:#fff;border-color:var(--accent)">
+        ⬆ Import files
+        <input id="fileIn" type="file" accept=".json,.csv,.geojson,application/json,text/csv" multiple hidden>
+      </label>
+      <button id="locateBtn" title="Find map locations for reels that don't have one yet">🔎 Locate pending</button>
+      <button id="moreBtn" title="Backup, restore, clear">⋯</button>
+    </div>
+    <div class="row" id="connectRow" style="margin-top:10px;display:none">
+      <button id="connectBtn">☁🔒 Sync with GitHub &amp; add a password</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="gkeyBtn" title="Use Google to find places (free allowance)">🔑 Google</button>
+      <label class="small" for="region">Area hint</label>
+      <input id="region" type="text" placeholder="e.g. Sydney, Australia (improves place search)">
+    </div>
+    <details id="howto" style="margin-top:8px">
+      <summary>How to get your saved reels in</summary>
+      <ol>
+        <li><b>Instagram, best option (includes location tags + captions):</b> drag this button to your bookmarks bar:
+          <div style="margin:8px 0"><a id="bmk" class="btn" style="background:#c13584;color:#fff;border-color:#c13584;text-decoration:none" href="#">📍 Collect IG saves</a></div>
+          Then open <code>instagram.com</code> on a computer, logged in, and click that bookmark. A dark box in the corner shows progress, and when it's done <code>instagram-saved-places.json</code> lands in your Downloads. Import that file here.
+          <div class="hint">Can't see the bookmarks bar? Press Ctrl+Shift+B (Cmd+Shift+B on Mac). Dragging not working? Copy the bookmark code below, add a new bookmark, and paste it in as the URL.</div></li>
+        <li><b>Instagram, official export:</b> Accounts Centre → Your information and permissions → Download your information → <i>Saved</i>, format <b>JSON</b>. Import <code>saved_posts.json</code>. (This export only has links, so you'll place most pins yourself.)</li>
+        <li><b>Facebook, quick option:</b> drag this button to your bookmarks bar too:
+          <div style="margin:8px 0"><a id="bmkFb" class="btn" style="background:#1877f2;color:#fff;border-color:#1877f2;text-decoration:none" href="#">📍 Collect FB saves</a></div>
+          Open <code>facebook.com/saved</code> and click one of your lists on the left, then click the bookmark. It asks you to confirm the list's name, which becomes a filter here. Repeat for each list you want; reels in several lists are kept once and tagged with all of them. It scrolls the page for you to load everything. Leave the tab open until the box says done, then import the <code>facebook-saved-….json</code> files (you can select several at once).</li>
+        <li><b>Facebook, official export:</b> same Download your information flow → <i>Saved items and collections</i>, format <b>JSON</b>. Import <code>saved_items_and_collections.json</code>.</li>
+      </ol>
+      <textarea id="collector" class="code" readonly></textarea>
+      <div class="row" style="margin-top:6px"><button id="copyBmk">Copy bookmark code</button><button id="copyCollector">Copy console script</button></div>
+      <div class="hint">Console route: in Chrome's console, type <code>allow pasting</code> and press Enter, then paste. Ignore Meta's red “Stop!” warning; it's a standard notice. Only paste code you trust: this script just reads your own saved list.</div>
+    </details>
+  </div>
+    <div class="section">
+      <div class="small" style="margin-bottom:6px;font-weight:600;color:var(--ink)">Show</div>
+    <div class="chips" id="chips"></div>
+    <div class="chips" id="dishChips" style="margin-top:8px"></div>
+    <div class="chips" id="whenChips" style="margin-top:8px"></div>
+    </div>
+  </div>
+</aside>
+
+<div id="modal"><div class="card" id="card"></div></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+/* ============================================================
+   Categories
+   ============================================================ */
+const CATS = {
+  food:     {label:'Food',      emoji:'🍜', color:'#e8590c', kw:['food','foodie','eat','eats','eating','restaurant','ramen','pizza','burger','sushi','brunch','breakfast','lunch','dinner','dessert','bakery','croissant','pastry','taco','dumpling','bbq','barbecue','noodle','pho','menu','dish','chef','omakase','steak','pasta','gelato','ice cream','donut','doughnut','sandwich','bao','curry','kebab','yum cha','dim sum','hotpot','hot pot','seafood','oyster','vegan','degustation','bistro','trattoria','izakaya','street food','food truck','michelin','hatted','tasty','delicious','must try','must-try','spicy','cheese','chocolate','cake','waffle','pancake','bagel','poke','teppanyaki','yakitori','korean bbq','vietnamese','mexican','italian','noodles','pad thai','khao soi','satay','duck','pork','crab','chicken','rice','brisket','shawarma','nachos','buffet','tom yum','boat noodle','kitchen','eatery','food court','foodcourt','deli','pastrami','dinner','sticky rice','roti','fried','grill','home cooking','fast food']},
+  cafe:     {label:'Café',      emoji:'☕', color:'#8d5524', kw:['coffee','cafe','café','latte','espresso','matcha','flat white','roaster','roastery','barista','tea house','teahouse','bubble tea','boba']},
+  bar:      {label:'Bar',       emoji:'🍸', color:'#ae3ec9', kw:['bar','cocktail','cocktails','wine','wine bar','beer','brewery','brewpub','pub','rooftop','speakeasy','distillery','sake','happy hour','nightlife','club','beach club','party','sundowner','lounge','sky bar','skybar','nightclub']},
+  beach:    {label:'Beach',     emoji:'🏖️', color:'#1c7ed6', kw:['beach','surf','ocean pool','rock pool','rockpool','bay','swim','swimming','snorkel','snorkelling','coast','coastal','island','lagoon','sea pool','similan']},
+  nature:   {label:'Nature',    emoji:'🌿', color:'#2b8a3e', kw:['hike','hiking','trail','walk','waterfall','national park','lookout','mountain','lake','forest','camping','campsite','bushwalk','gorge','canyon','cave','river','sunrise','sunset','garden','botanic','picnic','park','glamping']},
+  stay:     {label:'Stay',      emoji:'🛏️', color:'#5c7cfa', kw:['hotel','airbnb','resort','stay','accommodation','villa','cabin','hostel','b&b','lodge','suite','staycation']},
+  sight:    {label:'Things to do', emoji:'🎟️', color:'#f59f00', kw:['museum','gallery','exhibition','market','markets','festival','theme park','zoo','aquarium','landmark','attraction','tour','things to do','day trip','show','concert','event','temple','church','castle','spa','bathhouse','onsen','hot springs','winery','vineyard','farm','viewpoint','view point','statue','buddha','wat','skywalk','observation','sanctuary','karting','show','cabaret','old town','night market','chinatown','road','street','boat trip','zipline','atv','aquarium','fireworks','photo spot','worship','attraction','marketplace']},
+  shop:     {label:'Shopping',  emoji:'🛍️', color:'#d6336c', kw:['shop','shopping','store','boutique','vintage','thrift','op shop','mall','bookstore','bookshop','florist','homewares','tailor','plaza','centre','center','terminal 21','paragon','iconsiam']},
+  place:    {label:'Other place', emoji:'📍', color:'#495057', kw:[]},
+};
+const CAT_ORDER = ['food','cafe','bar','beach','nature','stay','sight','shop','place'];
+
+function classify(text){
+  const t = ' ' + (text||'').toLowerCase().replace(/[#@_]/g,' ') + ' ';
+  let best='place', bestScore=0;
+  for (const k of CAT_ORDER){
+    let s=0;
+    for (const w of CATS[k].kw){
+      const re = new RegExp('[^a-z]' + w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + 's?[^a-z]','g');
+      const m = t.match(re); if (m) s += m.length * (w.includes(' ')?2:1);
+    }
+    if (s>bestScore){bestScore=s;best=k;}
+  }
+  return best;
+}
+
+/* ============================================================
+   Dish / cuisine tags and when-to-go (meal times)
+   ============================================================ */
+const DISHES = [
+  ['dumplings','🥟','Dumplings',/\b(dumplings?|xiao ?long ?bao|gyoza|wontons?|dim sum|yum cha|har gow|siu mai|bao)\b/i],
+  ['padthai','🍤','Pad Thai',/\bpad ?thai\b/i],
+  ['ramen','🍜','Ramen',/\bramen|らーめん|ラーメン\b/i],
+  ['noodles','🍜','Noodles',/\b(noodles?|boat noodles?|kuay ?(?:tiew|teow|jab)|khao soi|pho|udon|soba|egg noodles?|bami|ba mee|mee)\b/i],
+  ['khaosoi','🍛','Khao Soi',/\bkhao ?soi\b/i],
+  ['curry','🍛','Curry',/\b(curry|massaman|green curry|panang|khao gaeng|kaeng)\b/i],
+  ['tomyum','🦐','Tom Yum',/\btom ?yum\b/i],
+  ['basil','🌿','Pad Kra Pao',/\b(kra ?pao|ga-?prao|krapow|basil (?:pork|chicken|stir))\b|กะเพรา/i],
+  ['crab','🦀','Crab',/\b(crab|crab fried rice|mud crab)\b/i],
+  ['seafood','🦞','Seafood',/\b(seafood|lobster|oysters?|prawns?|shrimp|sashimi|fish|squid|clams?|pippies)\b/i],
+  ['sushi','🍣','Sushi',/\b(sushi|sashimi|omakase|nigiri)\b/i],
+  ['pork','🐷','Crispy pork & roast',/\b(crispy pork|pork belly|moo krob|khao moo|roast(?:ed)? pork|moo daeng|char ?siu|satay)\b|หมูกรอบ/i],
+  ['duck','🦆','Duck',/\b(duck|ped)\b/i],
+  ['chicken','🍗','Chicken',/\b(fried chicken|chicken wings?|wings|rotisserie|khao man gai|chicken rice|karaage)\b/i],
+  ['bbq','🔥','BBQ & grill',/\b(bbq|barbecue|brisket|grill(?:ed)?|kebabs?|skewers?|yakitori|smoked)\b/i],
+  ['burger','🍔','Burgers',/\b(burgers?|cheeseburger|smash)\b/i],
+  ['sandwich','🥪','Sandwiches',/\b(sandwich(?:es)?|cheesesteak|pastrami|deli|toastie|grilled cheese|banh mi)\b/i],
+  ['pizza','🍕','Pizza',/\b(pizza|pizzeria|marinara|neapolitan)\b/i],
+  ['pasta','🍝','Pasta & Italian',/\b(pasta|spaghetti|carbonara|trattoria|italian)\b/i],
+  ['tacos','🌮','Tacos & Mexican',/\b(tacos?|birria|burritos?|nachos|quesadillas?|mexican|elotes)\b/i],
+  ['shawarma','🌯','Shawarma & kebab',/\b(shawarma|kebab|falafel|gyros?)\b/i],
+  ['streetfood','🛵','Street food',/\b(street ?food|street stall|food stall|hawker|night market|food court|foodcourt)\b/i],
+  ['buffet','🍽️','Buffet',/\b(buffet)\b/i],
+  ['brunch','🍳','Breakfast & brunch',/\b(breakfast|brunch|eggs benedict|fry ?ups?|pancakes?|waffles?)\b/i],
+  ['bakery','🥐','Bakery & toast',/\b(bakery|bakeries|croissants?|pastr(?:y|ies)|bread|toast|patisserie|butter tteok)\b/i],
+  ['dessert','🍨','Desserts',/\b(desserts?|ice cream|gelato|mango sticky rice|sticky rice|cake|custard|sweets|chocolate)\b/i],
+  ['coffee','☕','Coffee',/\b(coffee|latte|espresso|flat white|matcha|roasters?|caf[eé])\b/i],
+  ['cocktails','🍸','Cocktails & bars',/\b(cocktails?|bar|sundowners?|rooftop bar|beach bar|sky ?bar|wine|beer|speakeasy)\b/i],
+  ['michelin','⭐','Michelin / award',/\b(michelin|bib gourmand|shell shuan shim|hatted|award)\b/i],
+];
+const CUISINES = [
+  ['thai','🇹🇭','Thai',/\b(thai|pad ?thai|tom yum|khao|kra ?pao|som ?tam|isaan|northern thai|southern thai|larb)\b/i],
+  ['japanese','🇯🇵','Japanese',/\b(japanese|ramen|sushi|izakaya|udon|yakitori|tonkatsu|omakase|tokyo|osaka)\b|[ぁ-んァ-ン]/i],
+  ['chinese','🥢','Chinese',/\b(chinese|cantonese|dim sum|yum cha|dumplings?|chinatown|yaowarat|hokkien|roast duck|peking)\b|[一-龯]{2}/i],
+  ['korean','🇰🇷','Korean',/\b(korean|kimchi|bibimbap|tteok|k-?bbq)\b/i],
+  ['vietnamese','🇻🇳','Vietnamese',/\b(vietnamese|pho|banh mi|bun cha)\b/i],
+  ['indian','🇮🇳','Indian',/\b(indian|biryani|masala|tandoori|naan|roti canai)\b/i],
+  ['western','🍔','Western',/\b(burgers?|pizza|pasta|steak|brisket|cheesesteak|pastrami|deli|american|italian|brunch|fry ?up)\b/i],
+  ['mexican','🌮','Mexican',/\b(mexican|tacos?|birria|burritos?|nachos)\b/i],
+  ['middleeast','🧆','Middle Eastern',/\b(shawarma|falafel|lebanese|turkish|hummus)\b/i],
+];
+const WHENS = [['breakfast','🌅','Breakfast'],['lunch','☀️','Lunch'],['dinner','🌙','Dinner'],['late','🌃','Late night']];
+
+// "10:00 AM - 3:00 PM / 4:00 PM - 5:30 PM", "11am-3pm, 5pm-9pm", "Operating hrs: 10am to 9pm", "11:00 – 22:00"
+function parseHours(text){
+  const ranges = [];
+  const re = /(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\s*(?:-|–|—|to|till|until)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.|midnight)?/gi;
+  let m;
+  while ((m = re.exec(text||''))){
+    let [ , h1, m1, ap1, h2, m2, ap2] = m;
+    if (!ap1 && !ap2 && !(m1 && m2)) continue;              // "1-1,5 hours", "200 - 700 THB": not hours
+    if (/^\s*(thb|baht|\$|฿|people|pax|min|hours?|km|per)/i.test(text.slice(re.lastIndex, re.lastIndex+8))) continue;
+    const to24 = (h, mm, ap) => { h=+h; mm=+(mm||0); ap=(ap||'').toLowerCase().replace(/\./g,'');
+      if (ap==='midnight') return 24*60; if (ap==='pm' && h<12) h+=12; if (ap==='am' && h===12) h=0; return h*60+mm; };
+    if (!ap1 && ap2 && ap2!=='midnight'){ ap1 = (+h1 > +h2 && ap2.toLowerCase().startsWith('p')) ? 'am' : ap2; }
+    let a = to24(h1,m1,ap1), b = to24(h2,m2,ap2||ap1);
+    if (+h1>24 || +h2>24) continue;
+    if (b <= a) b += 24*60;                                   // closes after midnight
+    ranges.push([a,b]);
+  }
+  return ranges;
+}
+function mealsOf(text, cat){
+  const out = new Set();
+  const win = {breakfast:[6*60+30,10*60+30], lunch:[11*60+30,14*60], dinner:[18*60,21*60], late:[22*60+30,26*60]};
+  for (const [a,b] of parseHours(text)){
+    for (const [k,[s,e]] of Object.entries(win)) if (Math.min(b,e) - Math.max(a,s) >= 60) out.add(k);
+  }
+  if (!out.size){
+    const t = (text||'').toLowerCase();
+    if (/\b(breakfast|brunch|morning market|morning)\b/.test(t)) out.add('breakfast');
+    if (/\blunch(?:time)?\b/.test(t)) out.add('lunch');
+    if (/\b(dinner|sunset|evening|supper)\b/.test(t)) out.add('dinner');
+    if (/\b(late night|night market|nightlife|party|club|cocktails?|bar|sundowners?|fire-?show)\b/.test(t) || cat==='bar') out.add('late');
+  }
+  return [...out];
+}
+const _tagCache = new Map();
+function tagsOf(it){
+  const key = it.key + '|' + (it.caption||'').length + '|' + (it.query||'') + '|' + (it.category||'');
+  if (_tagCache.has(key)) return _tagCache.get(key);
+  // a place in a multi-place reel only gets tags from its own line, not from the other places
+  const own = it.stop ? (it.query+' '+(it.stopLine||'')) : (it.query+' '+(it.caption||'')+' '+((it.place&&it.place.name)||''));
+  const isFood = ['food','cafe','bar'].includes(it.category);
+  const dishes = isFood || !it.stop ? DISHES.filter(d=>d[3].test(own)).map(d=>d[0]) : [];
+  let cuisines = CUISINES.filter(c=>c[3].test(own)).map(c=>c[0]);
+  if (/[ぁ-んァ-ン]/.test(own)) cuisines = cuisines.filter(c=>c!=='chinese' || /chinese|dim sum|dumpling/i.test(own));   // kanji in Japanese text
+  const when = (isFood || /(market|street)/i.test(own)) ? mealsOf(it.stop ? (it.stopLine||'') : (it.caption||''), it.category) : [];
+  const t = {dishes: (isFood || dishes.length) ? dishes : [], cuisines: isFood ? cuisines : [], when};
+  _tagCache.set(key, t); return t;
+}
+const DISH_BY = Object.fromEntries(DISHES.map(d=>[d[0],d])), CUI_BY = Object.fromEntries(CUISINES.map(c=>[c[0],c])), WHEN_BY = Object.fromEntries(WHENS.map(w=>[w[0],w]));
+
+/* ============================================================
+   Text helpers
+   ============================================================ */
+// Meta exports encode UTF-8 bytes as \u00XX latin-1 chars; repair them.
+function fixMojibake(s){
+  if (typeof s!=='string' || !/[À-ÿ][\u0080-¿]/.test(s)) return s;
+  try { return decodeURIComponent(escape(s)); } catch(e){ return s; }
+}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+function cleanPlace(s){
+  return s.replace(/#[\wÀ-￿]+/g,' ')
+          .replace(/@([\w.]+)/g,(m,h)=>h.replace(/[._]+/g,' '))
+          .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu,' ')
+          .replace(/https?:\/\/\S+/g,' ')
+          .replace(/\s*[|•·]\s*/g,', ')
+          .replace(/\s{2,}/g,' ')
+          .replace(/^[\s,:\-–—]+|[\s,:\-–—.!]+$/g,'')
+          .slice(0,120);
+}
+
+/* ============================================================
+   Caption analysis: which places does a caption name, and where?
+   ============================================================ */
+const COUNTRIES = ['thailand','japan','australia','vietnam','indonesia','singapore','malaysia','korea','south korea','china','taiwan','hong kong','philippines','cambodia','laos','india','usa','united states','uk','united kingdom','france','italy','spain','portugal','greece','new zealand','mexico','canada','germany','sri lanka','maldives','fiji','turkey','uae','united arab emirates'];
+const STATES = ['nsw','new south wales','victoria','vic','queensland','qld','western australia','wa','south australia','tasmania','act','california','new york','hawaii','bali'];
+const GENERIC_TAG_WORDS = new Set(['fyp','foryou','foryoupage','viral','reels','reel','explore','trending','travel','travelgram','food','foodie','foodies','foodporn','instafood','eats','yummy','delicious','cafe','coffee','hiddengem','hiddengems','travelblogger','vlog','solotravel','wanderlust','instagood','fbreels','fbviral','beach','sunset','vacation','holiday','summer','asia','southeastasia','streetfood','restaurant','restaurants','bbq','pizza','ramen','noodles','thaifood','japanesefood','foodreview','travelvlog','itinerary','thingstodo','michelin','michelinguide','brunch','dessert','cocktails','nightlife','shopping','market','markets','hotel','resort','rooftop','rooftopbar','beachclub','beachclubs','sundowner','learnthai','studythai','thai','expat','property','realestate']);
+const TAG_SUFFIX = /(eats|eat|food(?:ie)?s?|foodguide|cafes?|coffee|travels?|trip|trips|holidays?|guide|life|living|vibes|city|restaurants?|nightlife|dining|bar|beach(?:es)?|gram|stagram|tourism|weather|markets?|thingstodo|thailand|japan|australia|local|update|today|finds|travel(?:tips)?|itinerary|explorer?s?|street(?:food)?|hiddengems?|views?)$/;
+const STOP_PHRASE = /\s(?:Have you|How many|How much|Are you|Do you|Did you|Who would|What|Which one|Follow|Save this|Save it|Tag |Comment|Share |Operating|Contact|Opening hours|Open daily|Price|Tel\b|Book|DM me|Swipe|Check out|Isn['’]t it|We loved|It is|It['’]s|This is|They|You can|If you|Don['’]t|Best time|Easy to reach|Take the)/;
+const JUNK_START = /^(day \d|part \d|bonus|honorable|and|or|to|for|the location|location$|operates|save|follow|comment|tag|share|dm|link|send|check|swipe|thailand$|japan$|here(?:\s+(?:is|are|we|you|it|i)\b|$)|this |it |i |i['’]ll|we |our |my )/i;
+const ROAD_WORD = /\b(?:St|Street|Rd|Road|Ave|Avenue|Lane|Ln|Soi|Thanon|Pde|Parade|Hwy|Highway|Blvd|Drive|Dr|Place|Pl|Way|Tce|Terrace|Alley|Chōme|Chome|丁目)\b/i;
+const EMOJI = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{2190}-\u{21FF}\u{FE0F}\u{200D}\u{20E3}\u{3030}\u{303D}\u{3297}\u{3299}]/u;
+const EMOJI_G = new RegExp(EMOJI.source, 'gu');
+
+const fold = s => (s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+// FB flattens "📍 Name\nName Tagline…" into "Name Name Tagline…": cut where the first word repeats.
+function dedupeRunOn(s){
+  const w = s.split(/\s+/);
+  for (let j=1;j<=4 && j<w.length;j++){ if (fold(w[j])===fold(w[0]) && w[0].length>1) return w.slice(0,j).join(' '); }
+  if (w.length > 7){
+    const CONN = /^(of|de|la|by|and|&|the|at|del|da|du|le|y|on|in|near|soi|no\.?|-|–|\||,|·)$/i;
+    let k=0; while (k<w.length && (/^[\p{Lu}\p{N}(]/u.test(w[k]) || CONN.test(w[k]) || /^\p{Lo}/u.test(w[k]))) k++;
+    if (k>=1 && k<w.length) return w.slice(0,k).join(' ').replace(/[,\s]+$/,'');
+  }
+  return s;
+}
+const GENERIC_PHRASE = /^(food|foods|market|markets|fried|chicken|pork|crispy|duck|rice|noodles?|soup|khao|soi|pad|thai|kra|pao|street|night|coffee|cafe|bar|beach|island|islands|best|top|sky|view|views|rooftop|buffet|seafood|sushi|ramen|pizza|burger|tacos?|mexican|japanese|korean|chinese|italian|bangkok|phuket|tokyo|osaka|travel|tips|guide|things|todo|to|do|in|the|of|and|rotisserie|sandwich|pasta|steak|bbq|brunch|breakfast|dessert|cake|bread|toast|tea|wine|cocktails?)$/;
+function titleCase(s){ return s.replace(/\b\w/g, c=>c.toUpperCase()); }
+
+// Facebook captions arrive as "00:25\n<caption>\nReels • Author"
+function unwrapFbCaption(text){
+  let t = (text||'').replace(/^\s*\d{1,2}:\d{2}(?::\d{2})?\s*(\n|$)/, '');
+  let author = '';
+  const m = t.match(/\n?(?:Reels?|Post|Video|Photo)(?:\s*•\s*([^\n]+))?\s*$/);
+  if (m && (m.index===0 || t[m.index]==='\n' || /\n/.test(m[0]))){ author = (m[1]||'').trim(); t = t.slice(0, m.index); }
+  return {caption: t.trim(), author};
+}
+
+function handleToWords(h, area){
+  let s = h.replace(/^@/,'').replace(/[._]+/g,' ').trim();
+  const a = (area||'').split(',')[0].toLowerCase().replace(/\s+/g,'');
+  for (const suf of [a,'bkk','bangkok','phuket','tokyo','osaka','sydney','thailand','japan','official','th','jp','au','sg']){
+    if (!suf) continue;
+    const re = new RegExp('(?:\\s|^)?'+suf+'$','i');
+    if (s.toLowerCase().endsWith(suf) && s.length > suf.length+2) s = s.slice(0, s.length-suf.length).trim();
+  }
+  return s.replace(/\s+(?:the|restaurant)$/i,'').trim();
+}
+
+function cleanName(s, area){
+  let t = s;
+  t = t.replace(/https?:\/\/\S+|www\.\S+/g,' ');
+  t = t.replace(/#[\p{L}\p{N}_]+/gu,' ');
+  const hasWords = t.replace(/@[\w.]+/g,'').replace(EMOJI_G,'').trim().length > 2;
+  t = t.replace(/@([\w.]+)/g, (m,h)=> hasWords ? ' ' : handleToWords(h, area));
+  t = t.replace(EMOJI_G,' ');
+  t = t.replace(/^\s*(?:location|address|spot|where|venue|google maps?|find (?:it|us) at|located at)\s*[:\-–]\s*/i,'');
+  t = t.replace(/^\s*[*•·\-–—]+\s*/,'').replace(/,\s*(?:same floor|next door|same building)\b.*$/i,'');
+  t = t.replace(/\s{2,}/g,' ').replace(/^[\s,:;.\-–—|]+|[\s,:;.\-–—|!?]+$/g,'');
+  return t.slice(0,100);
+}
+
+function isJunkName(n){
+  if (!n || n.length < 3) return true;
+  if (JUNK_START.test(n)) return true;
+  if (n.split(/\s+/).length > 12) return true;
+  if (/send you|the location|in bio|link in|my guide|free guide/i.test(n)) return true;
+  if (!/\p{L}/u.test(n)) return true;
+  return false;
+}
+
+// Cut a 📍 segment down to the place name/address it introduces.
+function trimSegment(seg){
+  let s = seg.split('\n')[0];
+  const em = s.search(EMOJI); if (em > 0) s = s.slice(0, em);
+  const hash = s.search(/\s#[\p{L}\p{N}]/u); if (hash > 0) s = s.slice(0, hash);
+  const sp = s.search(STOP_PHRASE); if (sp > 0) s = s.slice(0, sp);
+  s = s.split(/\s[-–—]\s|\s\|\s/)[0];
+  s = s.replace(/\bMICHELIN\b.*$/i,'').trim();
+  if (!looksLikeAddress(s) && !/\s·\s/.test(s)) s = dedupeRunOn(s);
+  s = s.replace(/\s*\((?:opposite|near|next to|across|inside|behind)[^)]*\)/i,'');
+  // "Name. google map: address" -> keep address
+  const gm = s.match(/google maps?\s*:\s*(.+)/i);
+  const ca = !gm && s.match(/^([^:]{2,40}):\s*(.+)$/);
+  if (ca && looksLikeAddress(ca[2])) return {name: ca[1], address: ca[2]};
+  if (gm) return {name: s.slice(0, gm.index).replace(/\.\s*$/,'').split(/\s(?:across|near|opposite|next to|inside|behind)\s/i)[0], address: gm[1]};
+  return {name: s};
+}
+
+function looksLikeAddress(s){ return !!s && /\d/.test(s) && !/%/.test(s) && s.split(/\s+/).length<=22 && (ROAD_WORD.test(s) || /\b\d{5}\b|\b(?:NSW|VIC|QLD|WA|SA|TAS|ACT)\s\d{4}\b|\d+-\d+,/.test(s)) && /,/.test(s); }
+
+function splitList(name){
+  // "A · B · C" or "A, B, C, D" (short items, no digits) -> several places
+  if (/\s·\s/.test(name)) return name.split(/\s·\s/).map(x=>x.replace(/\s*\([^)]*\)\s*$/,'').trim()).filter(Boolean);
+  const parts = name.split(/\s*,\s*/);
+  if (parts.length >= 4 && !/\d/.test(name) && parts.every(p=>p.split(/\s+/).length<=4)) return parts;
+  return [name];
+}
+
+function findArea(caption, ctx){
+  const text = caption||'';
+  const lower = text.toLowerCase();
+  const body = lower.replace(/#[\p{L}\p{N}_]+/gu,' ');
+  // 1. hashtags whose stem also appears in the body text
+  const tags = [...text.matchAll(/#([\p{L}\p{N}_]+)/gu)].map(m=>m[1].toLowerCase());
+  const stems = [];
+  for (const t of tags){
+    if (GENERIC_TAG_WORDS.has(t)) continue;
+    let s = t, prev; do { prev = s; s = s.replace(TAG_SUFFIX,''); } while (s!==prev && s.length>3);
+    if (s.length>=4 && !GENERIC_TAG_WORDS.has(s) && !COUNTRIES.includes(s)) stems.push(s);
+  }
+  // Returns candidates, best first. The app checks each is a real town/region before using it.
+  const out = [];
+  const add = a => { a = (a||'').trim(); if (a && !out.some(x=>x.toLowerCase()===a.toLowerCase())) out.push(a); };
+  for (const s of stems){ if (new RegExp('\\b'+s+'\\b','i').test(body)) add(titleCase(s)); }
+  if (ctx.tagCity) add(ctx.tagCity);                                   // generic tag "Bangkok, Thailand"
+  if (ctx.collection && !/^all saved$/i.test(ctx.collection)) add(ctx.collection);   // FB list name
+  // capitalised words used 2+ times ("Phuket … PHUKET")
+  const STOPW = /^(this|that|they|their|there|these|with|from|have|your|what|when|where|which|will|would|save|follow|comment|best|must|here|just|also|then|than|more|most|some|each|every|only|very|into|over|after|before|about|food|cafe|restaurant|market|beach|street|road|bar|thai|japanese|michelin|reels?|post|instagram|facebook|google|maps|tiktok|youtube|day|night|morning|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december|baht|thb|the|and|for|you|are|was|our|its|but|not|all|can|new|top|old|town)$/i;
+  const freq = {};
+  for (const w of body.match(/\b[a-z]{4,}\b/g)||[]){ freq[w]=(freq[w]||0)+1; }
+  const capsWords = new Set((text.replace(/#[\p{L}\p{N}_]+/gu,' ').match(/\b[A-Z][a-zA-Z]{3,}\b/g)||[]).map(w=>w.toLowerCase()));
+  Object.entries(freq).filter(([w,c])=>c>=2 && capsWords.has(w) && !STOPW.test(w)).sort((a,b)=>b[1]-a[1]).slice(0,2).forEach(([w])=>add(titleCase(w)));
+  stems.forEach(s=>add(titleCase(s)));
+  COUNTRIES.filter(c=>new RegExp('\\b'+c+'\\b','i').test(lower)).forEach(c=>add(titleCase(c)));
+  return out.slice(0,5);
+}
+
+// Proper-noun phrases that end in a place word: "Silom Soi 20 market", "Si Lom Road",
+// "New Stitches Tailor", "Ruam Sab Market", "Hodden Bangkok Bistro", or start with one: "Wat Arun".
+const PLACE_SUFFIX = /^(markets?|road|rd|street|alley|lane|temple|shrine|palace|beach|bay|island|islands|mall|plaza|center|centre|park|gardens?|pier|station|bridge|tower|museum|gallery|caf[eé]|coffee|roasters?|restaurant|bistro|bar|pub|brewery|hotel|resort|spa|tailors?|bakery|kitchen|viewpoint|waterfall|falls|lake|sanctuary|zoo|aquarium|club|lounge|deli|diner|eatery|canteen|hall|square|village|riverside|rooftop|noodles?|house|grill|shop|store|boutique|studio|garden|terrace|skywalk|cafeteria|izakaya|ramen|sushi|trattoria|pizzeria|patisserie|boulangerie|teahouse)$/i;
+const PLACE_PREFIX = /^(wat|soi|ko|koh|mount|mt|lake|cape|laem|ao|hat|baan|ban)$/i;
+const PHRASE_STOP = /^(to|i|my|out|just|now|for|go|is|are|was|were|this|that|it|we|you|your|our|their|best|top|most|must|a|an|in|on|at|from|with|by|nice|great|good|famous|hidden|local|favourite|favorite|downtown|daily|weather|update|morning|evening|night|sunny|rainy|day|today|saturday|sunday|monday|tuesday|wednesday|thursday|friday|first|visit|try|what|why|how|when|where|who|if|so|and|or|but|not|no|yes|lunchtime|dinner|breakfast|street|food|thai|best|cheap|affordable|then|there|here|very|really|super|incredible|amazing|beautiful|stunning)$/i;
+const PHRASE_CONN = /^(of|de|la|del|da|du|le|the|&|and|y|soi|no\.?)$/i;
+function placePhrases(text, area){
+  const aw = fold((area||'').split(',')[0]);
+  const out = [];
+  for (const line of text.replace(/#[\p{L}\p{N}_]+/gu,' ').split(/\n|[.!?](?:\s|$)|\s[-–—|]\s|📍|📌/u)){
+    const tok = line.split(/[\s,;:()"“”]+/).filter(Boolean);
+    const isCap = w => (/^\p{Lu}/u.test(w) || /^[\u0E00-\u0E7F]{2,}/.test(w)) && !PHRASE_STOP.test(w);
+    for (let j=0;j<tok.length;j++){
+      const w = tok[j].replace(/[’']s$/,'').replace(/['’]+$/,'');
+      // "... Market" (type word last)
+      if (PLACE_SUFFIX.test(w) && !/^food/i.test(tok[j+1]||'')){
+        let k=j-1, caps=0;
+        while (k>=0 && j-k<=5 && (isCap(tok[k]) || (PHRASE_CONN.test(tok[k]) && k<j-1) || /^\d+(?:\/\d+)?$/.test(tok[k]))) { if (isCap(tok[k]) && !/^\d/.test(tok[k])) caps++; k--; }
+        let words = tok.slice(k+1, j+1);
+        while (words.length && PHRASE_CONN.test(words[0])) words.shift();
+        { const ti = words.findIndex(x=>/^ที่./.test(x)); if (ti>=0){ words = words.slice(ti); words[0] = words[0].slice(3); } }
+        words = words.map(x=>x.replace(/['’]+$/,''));
+        if (caps>=1 && words.length>=2 && (/^[\p{Lu}]/u.test(w) || caps>=1)){
+          const all = words.every(x=>GENERIC_PHRASE.test(fold(x)) || PLACE_SUFFIX.test(x) || /^\d+$/.test(x) || PHRASE_CONN.test(x));
+          if (aw && words.length>2 && fold(words[0])===aw) words.shift();
+          if (!all) out.push(words.join(' '));
+        }
+      }
+      // "Wat Arun", "Koh Samui" (type word first)
+      if (PLACE_PREFIX.test(w) && /^[\p{Lu}]/u.test(w) && isCap(tok[j+1]||'')){
+        let k=j+1; while (k<tok.length && k-j<=4 && isCap(tok[k])) k++;
+        out.push(tok.slice(j,k).join(' '));
+      }
+    }
+  }
+  // drop phrases contained in a longer one
+  return [...new Set(out)].filter((p,i,a)=>!a.some(q=>q!==p && q.includes(p)));
+}
+// An opening line in CAPITALS is usually the venue: "NEW STITCHES TAILOR …"
+function capsTitle(text){
+  const m = text.match(/^\s*((?:[\p{Lu}\p{N}&'’]+\s){1,5}[\p{Lu}\p{N}&'’]+)(?=\s+[\p{Lu}][\p{Ll}]|\s*\n|\s*$)/u);
+  if (!m) return '';
+  const w = m[1].trim(); const words = w.split(/\s+/);
+  if (words.some(x=>PHRASE_STOP.test(x)) || words.length<2) return '';
+  return titleCase(w.toLowerCase());
+}
+
+function extractStops(caption, area, author){
+  const text = (caption||'').replace(/\r/g,'');
+  let stops = [];
+  // a) 📍 / 📌 markers
+  if (/[📍📌]/u.test(text)){
+    const segs = text.split(/📍|📌/u).slice(1);
+    const before = text.split(/📍|📌/u);
+    segs.forEach((raw, i)=>{
+      // "Comment 'link' and I'll send you the location 📍 Perfectly roasted…" -> bait, not a place
+      if (/(?:location|link|send you[^.]*|comment[^.]*)\W{0,3}$/i.test((before[i]||'').slice(-60))) return;
+      let t = trimSegment(raw.replace(/^\s+/,''));
+      if (!cleanName(t.name, area)){        // marker after the name: "DIEHARD | Terminal 21 📌"
+        const prevLine = (before[i]||'').split('\n').pop();
+        const tail = prevLine.split(EMOJI_G).pop().split(/[:!?.]\s/).pop();
+        if (tail.split(/\s+/).length<=6) t = {name: tail.split(/\s\|\s/).pop()};
+      }
+      let names = splitList(t.name.trim());
+      for (let n of names){
+        const nm = cleanName(n, area);
+        if (looksLikeAddress(nm)) { stops.push({name: nm, address: nm, isAddress:true}); continue; }
+        if (!isJunkName(nm)) stops.push({name: nm, address: t.address ? cleanName(t.address) : '', line: names.length>1 ? nm : raw.split('\n')[0].slice(0,240)});
+      }
+      // "📍Name\n<address line>" -> attach address
+      const next = raw.split('\n')[1];
+      if (stops.length && next && looksLikeAddress(next) && !stops[stops.length-1].address) stops[stops.length-1].address = cleanName(next);
+    });
+    // drop address-only stops that just repeat the previous name's address
+    stops = stops.filter((s,i)=>!(s.isAddress && i>0 && stops[i-1].address===s.address && !stops[i-1].isAddress));
+    // A lone address: look for the venue's name elsewhere in the caption
+    if (stops.length===1 && stops[0].isAddress){
+      const ph = placePhrases(text, area).filter(p=>!stops[0].address.includes(p) || stops[0].address.startsWith(p));
+      const nm = capsTitle(text) || ph[0] || '';
+      if (nm) stops[0] = {name: nm, address: stops[0].address};
+    }
+    if (stops.length) return dedupe(stops);
+  }
+  const lines = text.split('\n').map(l=>l.trim());
+  // b) Name line followed by an address line
+  for (let i=1;i<lines.length;i++){
+    if (looksLikeAddress(lines[i]) || (/\b\d{5}\b/.test(lines[i+1]||'') && /\d/.test(lines[i]))){
+      const prev = lines[i-1]; if (prev && !looksLikeAddress(prev) && prev.split(/\s+/).length<=6 && !/[:?!]$/.test(prev)){
+        const addr = /\b\d{5}\b/.test(lines[i]) ? lines[i] : lines[i] + ' ' + (lines[i+1]||'');
+        stops.push({name: cleanName(prev, area), address: cleanName(addr)});
+      }
+    }
+  }
+  if (stops.length >= 2) return dedupe(stops);
+  stops = [];
+  // c) numbered list "1. Name ..." (needs 2+)
+  for (const l of lines){
+    const m = l.match(/^(?:\d{1,2}[.)]|\d{1,2}\s(?=@))\s*(.+)/);
+    if (!m) continue;
+    let n = m[1].split(/\s[-–—]\s|:\s|\s(?:is|are|has|was|might|serves|offers)\s/)[0];
+    n = n.replace(/\s*\((?:same|near|opposite)[^)]*\)/i,'');
+    if (/^@/.test(n.trim())) n = n.trim().split(/\s+/)[0];
+    else n = n.replace(/@[\w.]+/g,' ').replace(/\s+[\w.]*[a-z][\w.]*group\b/,'');
+    const nm = cleanName(n, area);
+    if (!isJunkName(nm)) stops.push({name: nm, line: l.slice(0,240)});
+  }
+  if (stops.length >= 2) return dedupe(stops);
+  stops = [];
+  // d) emoji-bullet lines "🍜 Name (X) · notes", same emoji 2+ times
+  const bul = lines.map(l=>l.match(/^(\p{Extended_Pictographic})️?\s*(.+)/u)).filter(Boolean);
+  const counts = {}; bul.forEach(m=>counts[m[1]]=(counts[m[1]]||0)+1);
+  const top = Object.keys(counts).find(k=>counts[k]>=2);
+  if (top){
+    for (const m of bul.filter(m=>m[1]===top)){
+      const nm = cleanName(m[2].split(/\s·\s|\s[-–—]\s/)[0], area);
+      if (!isJunkName(nm)) stops.push({name:nm});
+    }
+    if (stops.length >= 2) return dedupe(stops);
+    stops = [];
+  }
+  // e) a hashtag that spells out a phrase in the text: #chocolateville ↔ "Chocolate Ville"
+  {
+    const bodyWords = text.replace(/#[\p{L}\p{N}_]+/gu,' ').split(/[^\p{L}\p{N}'’&]+/u).filter(Boolean);
+    const aStem = fold((area||'').split(',')[0]).replace(/\s+/g,'');
+    for (const m of text.matchAll(/#([\p{L}\p{N}_]+)/gu)){
+      let tag = fold(m[1]); if (GENERIC_TAG_WORDS.has(tag) || tag.length<5) continue;
+      const tags = [tag]; if (aStem && tag.endsWith(aStem) && tag.length>aStem.length+3) tags.push(tag.slice(0,-aStem.length));
+      for (let i=0;i<bodyWords.length;i++){
+        let acc='';
+        for (let k=i;k<Math.min(i+5,bodyWords.length);k++){
+          acc += fold(bodyWords[k]).replace(/['’]/g,'');
+          if (tags.includes(acc) && k>i){
+            const ws = bodyWords.slice(i,k+1);
+            const generic = ws.every(w=>GENERIC_PHRASE.test(fold(w)) || COUNTRIES.includes(fold(w)) || fold(area||'').includes(fold(w)));
+            if (!generic && ws.every(w=>/^[\p{Lu}\p{N}]/u.test(w))) return [{name: ws.join(' ')}];
+          }
+          if (acc.length > tag.length) break;
+        }
+      }
+    }
+  }
+  // g0) "Bartels is well known…", "Kinkin is one of the best…"
+  {
+    const mm = text.match(/(?:^|[.!?…]\s*|\n)((?:[\p{Lu}][\p{L}'’&.-]*\s?){1,4}) (?:is|are) (?:well[- ]known|one of|a must|the best|possibly the best|my (?:favou?rite|go-to)|a hidden|a local favou?rite|famous)/u);
+    if (mm){ const nm = cleanName(mm[1], area); if (!isJunkName(nm) && !PHRASE_STOP.test(nm) && fold(nm)!==fold(area||'')) return [{name:nm}]; }
+  }
+  // g) single-place fallbacks
+  const one = text.replace(/\n/g,' ');
+  let m;
+  if ((m = one.match(/google maps?\s*:\s*([^#\n]+)/i))) return [{name: cleanName(m[1]), address: cleanName(m[1])}];
+  if ((m = one.match(/\b(?:Introducing|Welcome to|Spot:)\s+((?:[A-Z0-9][\w'’&.-]*\s?){1,6})/))) { const nm=cleanName(m[1].replace(/\s(?:a|an|the)$/,''),area); if(!isJunkName(nm)) return [{name:nm}]; }
+  if ((m = one.match(/\b(?:at|@)\s+((?:The\s+)?[A-Z][\w'’&.-]+(?:\s+(?:[A-Z0-9][\w'’&.-]*|&|and|de|la|of))*)/))) { const nm=cleanName(m[1],area); if(!isJunkName(nm) && !/^(Old|The)$/.test(nm)) return [{name:nm}]; }
+  // venue named by @handle: "review of @x", "from @x", "in Tokyo @x", a line that is just "@x", or "@x is/brought/know…"
+  const self = (author||'').toLowerCase();
+  const okH = h => h && h.toLowerCase()!==self && !/^(phuket_kub|beli_eats|michelinguide|airasia|flyairasia|hungryhub_th)$/i.test(h);
+  const hpats = [/(?:review of|out of|from|at|try|visit|of)\s+@([\w.]+)/i, /\bin\s+\w+(?:,\s*\w+)?[^@\n\w]{0,12}@([\w.]+)/i, /^\W{0,4}@([\w.]+)/, /(?:^|\n)\s*@([\w.]+)\s*(?:\n|$)/, /(?:^|\n|[.!]\s)@([\w.]+)\s+(?:is|brought|know|has|serves|opened)\b/];
+  for (const re of hpats){ const mm = text.match(re); if (mm && okH(mm[1])){ const nm=handleToWords(mm[1],area); if(nm.length>2) return [{name:nm, fromHandle:true}]; } }
+  // f) proper-noun place phrases ("Silom Soi 20 market", "Ruam Sab Market", "Wat Arun")
+  {
+    const ph = placePhrases(text, area);
+    const ct = capsTitle(text);
+    if (ct && PLACE_SUFFIX.test(ct.split(' ').pop())) return [{name: ct}];
+    if (ph.length) return [{name: ph[0], also: ph.slice(1,3)}];
+  }
+  if ((m = one.match(/(?:^|[.!?]\s)(?:The )?(?:best|top|favou?rite)[^:.!?]{0,40}:\s*([A-Z][^.!?#\n]{2,40})/i))) { const nm=cleanName(m[1],area); if(!isJunkName(nm)) return [{name:nm}]; }
+  return [];
+}
+function dedupe(stops){ const s=new Set(); return stops.filter(x=>{const k=x.name.toLowerCase(); if(s.has(k)) return false; s.add(k); return true;}).slice(0,25); }
+
+function isGenericTag(loc){
+  if (!loc || !loc.name) return false;
+  const n = loc.name.toLowerCase().replace(/\.$/,'').trim();
+  if (COUNTRIES.includes(n)) return true;
+  const parts = n.split(/\s*,\s*/);
+  if (parts.length===2 && (COUNTRIES.includes(parts[1]) || STATES.includes(parts[1])) && parts[0].split(/\s+/).length<=3 && !/\d/.test(parts[0])) return true;
+  return false;
+}
+
+function analyze(raw, ctx={}){
+  let caption = raw.caption||'', author = raw.author||'';
+  if (raw.source==='facebook'){ const u = unwrapFbCaption(caption); caption = u.caption; if (!author) author = u.author; }
+  caption = caption.replace(/\n\s*\[[^\]]{40,}\]\s*$/,'');      // SEO keyword blocks
+  const tag = raw.igLocation || null;
+  const generic = tag && (isGenericTag(tag) || ctx.dupCoords);
+  const tagCity = generic ? tag.name.replace(/\.$/,'') : (tag && tag.city) || '';
+  const areas = findArea(caption, {tagCity, collection: ctx.collection});
+  let stops = extractStops(caption, areas[0]||'', author);
+  // "Shop/Page name's Video" titles, or a Facebook page that is itself the business ("ร้าน…", "… Restaurant")
+  const bizAuthor = author && (PLACE_SUFFIX.test(author.split(/\s+/).pop()) || /^ร้าน|\b(?:restaurant|cafe|café|bar|zipline|tours?|resort|hotel|kitchen|bistro)\b/i.test(author));
+  if (!stops.length){
+    const t = caption.match(/^(.{3,70}?)['’]s (?:Video|Reel|Post|Photo)s?\s*$/m);
+    if (t) stops = [{name: t[1].trim()}];
+    else if (bizAuthor) stops = [{name: author}];
+  } else if (stops.length===1 && bizAuthor && fold(stops[0].name)!==fold(author)) {
+    stops[0].also = [...(stops[0].also||[]), author];
+  }
+  return {caption, author, areas, area: areas[0]||'', stops, tag, generic};
+}
+
+
+function shortcodeFromUrl(u){
+  const m = (u||'').match(/instagram\.com\/(?:[\w.]+\/)?(?:p|reel|reels|tv)\/([\w-]+)/);
+  return m ? 'ig:'+m[1] : null;
+}
+function normUrl(u){
+  const sc = shortcodeFromUrl(u); if (sc) return sc;
+  try { const x = new URL(u); x.hash=''; ['__cft__','__tn__','mibextid','igsh','rdid','share_url','ref'].forEach(p=>x.searchParams.delete(p));
+        return x.toString().replace(/\/$/,''); } catch(e){ return u; }
+}
+function srcFromUrl(u, fallback){
+  if (/instagram\.com/.test(u)) return 'instagram';
+  if (/facebook\.com|fb\.watch|fb\.com/.test(u)) return 'facebook';
+  return fallback || 'other';
+}
+
+/* ============================================================
+   Importers
+   ============================================================ */
+function parseCollector(json){
+  return (json.items||[]).map(it=>({
+    url: it.url, source: json.format==='savedmap-facebook-v1' ? 'facebook' : 'instagram', author: it.author||'', caption: it.caption||'',
+    savedAt: it.takenAt ? it.takenAt*1000 : null, thumb: it.thumb||'', isReel: !!it.isReel,
+    collections: (it.collection||json.collection) ? [it.collection||json.collection] : [],
+    igLocation: it.location && it.location.lat!=null ? it.location : null,
+    igLocationName: it.location ? it.location.name : '',
+  }));
+}
+
+// Generic walker for Meta "Download your information" JSON (IG + FB), tolerant of format drift.
+function parseMetaExport(json, filename){
+  const out=[]; const seen=new Set();
+  const fileSrc = /instagram|saved_posts|saved_collections/i.test(filename) ? 'instagram' : (/facebook|saved_items/i.test(filename) ? 'facebook' : null);
+  const isUrl = v => typeof v==='string' && /^https?:\/\//.test(v);
+  const skipText = s => /^(saved on|added time|name|title|url|href|value)$/i.test(s);
+
+  function walk(node, ctx){
+    if (Array.isArray(node)){ node.forEach(n=>walk(n, ctx)); return; }
+    if (!node || typeof node!=='object') return;
+    const c = {texts:[...ctx.texts], ts:ctx.ts};
+    for (const k of ['title','name','value','text','source','description']){
+      const v = node[k];
+      if (typeof v==='string' && v.trim() && !isUrl(v) && !skipText(v)) c.texts.push(fixMojibake(v.trim()));
+    }
+    for (const k of ['timestamp','creation_timestamp']) if (typeof node[k]==='number') c.ts = node[k];
+    for (const k of ['href','url','uri','link']){
+      if (isUrl(node[k])){
+        const url = node[k]; const key = normUrl(url);
+        if (seen.has(key)) continue; seen.add(key);
+        const texts = [...new Set(c.texts)];
+        const source = srcFromUrl(url, fileSrc);
+        // IG export: title is the creator username.
+        let author = '', caption = texts.join(' — ');
+        if (source==='instagram' && texts.length && /^[\w.]{1,30}$/.test(texts[0])){ author = texts[0]; caption = texts.slice(1).join(' — '); }
+        out.push({url, source, author, caption, savedAt: c.ts ? c.ts*1000 : null, thumb:'',
+                  isReel: /\/reel|\/videos?\/|fb\.watch|watch\//.test(url)});
+      }
+    }
+    for (const [k,v] of Object.entries(node)) if (v && typeof v==='object') walk(v, c);
+  }
+  walk(json, {texts:[], ts:null});
+  return out;
+}
+
+/* ============================================================
+   Google Takeout: saved places
+   - Saved/<List name>.csv   (Title, Note, URL, Tags, Comment)
+   - Maps (your places)/Saved Places.json   (GeoJSON of starred places)
+   ============================================================ */
+function parseCsv(text){
+  const rows = []; let row = [], cell = '', q = false;
+  text = text.replace(/^﻿/,'');
+  for (let i=0;i<text.length;i++){
+    const c = text[i];
+    if (q){ if (c==='"'){ if (text[i+1]==='"'){ cell+='"'; i++; } else q=false; } else cell+=c; }
+    else if (c==='"') q = true;
+    else if (c===','){ row.push(cell); cell=''; }
+    else if (c==='\n' || c==='\r'){ if (c==='\r' && text[i+1]==='\n') i++; row.push(cell); rows.push(row); row=[]; cell=''; }
+    else cell += c;
+  }
+  if (cell || row.length){ row.push(cell); rows.push(row); }
+  return rows.filter(r=>r.some(x=>x.trim()));
+}
+// Coordinates hidden in Google Maps links: "@13.75,100.49,17z", "!3d13.75!4d100.49", "?q=13.75,100.49", "query=13.75,100.49"
+function coordsFromGmapsUrl(u){
+  let m = (u||'').match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || (u||'').match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || (u||'').match(/[?&](?:q|query|ll)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/);
+  if (!m) return null; const lat = +m[1], lng = +m[2];
+  return (Math.abs(lat)>0.0001 || Math.abs(lng)>0.0001) ? {lat, lng} : null;
+}
+function nameFromGmapsUrl(u){ const m = (u||'').match(/\/maps\/place\/([^/@?]+)/); return m ? decodeURIComponent(m[1].replace(/\+/g,' ')) : ''; }
+function gkeyOf(url, name){ const cid = (url||'').match(/[?&]cid=(\d+)/) || (url||'').match(/0x[0-9a-f]+:(0x[0-9a-f]+)/i); return 'g:' + (cid ? cid[1] : fold(name).replace(/\s+/g,'-')); }
+function areasFromAddress(addr){
+  const parts = (addr||'').split(/\s*,\s*/).map(s=>s.replace(/\b\d{4,6}\b/g,'').trim()).filter(s=>s && !/\d/.test(s));
+  return parts.slice(-3).reverse().filter(p=>p.length>2);   // city/state/country, most specific last -> reversed so city comes after state? keep both
+}
+function parseTakeoutCsv(text, filename){
+  const rows = parseCsv(text); if (!rows.length) return null;
+  const head = rows[0].map(h=>h.trim().toLowerCase());
+  const ti = head.indexOf('title'), ui = head.indexOf('url'), ni = head.indexOf('note'), ci = head.indexOf('comment');
+  if (ti<0 || ui<0) return null;
+  const list = filename.replace(/\.csv$/i,'').replace(/^.*[\\/]/,'').trim();
+  return rows.slice(1).map(r=>{
+    const url = (r[ui]||'').trim(), name = (r[ti]||'').trim() || nameFromGmapsUrl(url);
+    return {source:'google', url, name, note: [(r[ni]||''), (r[ci]||'')].filter(Boolean).join(' — '), list, coords: coordsFromGmapsUrl(url), address:''};
+  }).filter(x=>x.name || x.url);
+}
+function parseTakeoutGeoJson(json, filename){
+  if (!json || !Array.isArray(json.features)) return null;
+  const list = /saved places/i.test(filename) ? 'Starred places' : filename.replace(/\.(geo)?json$/i,'');
+  const out = [];
+  for (const f of json.features){
+    const p = f.properties || {}, loc = p.location || p.Location || {};
+    const url = p.google_maps_url || p['Google Maps URL'] || '';
+    const name = loc.name || loc['Business Name'] || p.Title || p.name || nameFromGmapsUrl(url);
+    if (!name && !url) continue;
+    const c = f.geometry && f.geometry.coordinates;
+    const coords = (c && (Math.abs(c[0])>0.0001 || Math.abs(c[1])>0.0001)) ? {lat:+c[1], lng:+c[0]} : coordsFromGmapsUrl(url);
+    out.push({source:'google', url, name, note: p.Comment || p.comment || '', list, coords, address: loc.address || loc.Address || ''});
+  }
+  return out.length ? out : null;
+}
+function addGoogleItems(raw){
+  let added = 0, updated = 0;
+  for (const g of raw){
+    const key = gkeyOf(g.url, g.name);
+    const ex = S.items.find(i=>i.key===key);
+    if (ex){ if (!(ex.collections||[]).includes(g.list)){ ex.collections = [...(ex.collections||[]), g.list]; updated++; } continue; }
+    const it = {key, url: g.url || 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(g.name), source:'google', author:'', caption: g.note||'',
+      savedAt:null, thumb:'', isReel:false, collections:[g.list], raw:{}, areas: [...areasFromAddress(g.address), g.list, ...(g.list||'').split(/[^\p{L}]+/u).filter(w=>w.length>3 && /^\p{Lu}/u.test(w)), ...(S.region?[S.region]:[])].filter(Boolean),
+      place:null, status:'pending', via:'', query: g.name, address: g.address||'', stop:null, category: classify(g.name+' '+(g.note||'')), catGuess: classify(g.name)==='place', catManual:false, approx:false};
+    if (g.coords){ it.place = {name:g.name, lat:g.coords.lat, lng:g.coords.lng, address:g.address||''}; it.status='located'; it.via='From your Google saved places'; }
+    S.items.push(it); added++;
+  }
+  linkGoogleSaved(); save();
+  return {added, updated};
+}
+// A reel place that is already in one of your Google lists gets ⭐ and the list names; the Google copy is then hidden as a duplicate.
+function linkGoogleSaved(){
+  const gs = S.items.filter(i=>i.source==='google' && i.place);
+  S.items.forEach(i=>{ if (i.source!=='google'){ i.inGoogle = []; } else { i.dupOf = ''; } });
+  if (!gs.length) return;
+  for (const r of S.items){
+    if (r.source==='google' || !r.place || r.approx) continue;
+    for (const g of gs){
+      const d = km(r.place, g.place);
+      if (d > 0.25) continue;
+      const aw = new Set();
+      const same = (r.place.gid && g.place.gid && r.place.gid===g.place.gid) || d < 0.04 || nameScore(g.query, (r.place.name||'')+' '+(r.query||''), aw) >= 0.6;
+      if (!same) continue;
+      r.inGoogle = [...new Set([...(r.inGoogle||[]), ...(g.collections||[])])];
+      g.dupOf = r.key;
+    }
+  }
+}
+
+/* ============================================================
+   State
+   ============================================================ */
+const KEY='savedplacesmap-v1';
+let S = {items:[], region:'', regionCenter:null, hidden:[], list:'', dish:'', when:'', base:null, radius:0};
+try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch(e){}
+const freshS = () => ({items:[], region:'', regionCenter:null, hidden:[], list:'', dish:'', when:'', base:null, radius:0});
+
+/* ============================================================
+   Password lock + GitHub repo as the database
+   - Each device keeps your GitHub token (and Google key) encrypted with your password (AES-GCM, PBKDF2).
+   - Your places live in places.json in your PRIVATE data repo; every change is a commit (full history).
+   - A copy is cached on the device, also encrypted, so the app opens instantly and works offline.
+   ============================================================ */
+const VAULT_KEY = 'spm-vault', CACHE_KEY = 'spm-cache';
+const V = {mode:'local', key:null, salt:null, token:'', owner:'', repo:'', path:'places.json', sha:null,
+           dirty:false, firstDirty:0, pushing:false, timer:null, lastPull:0};
+try { if (localStorage.getItem(VAULT_KEY)) { V.mode = 'locked'; S = freshS(); } } catch(e){}
+const te = new TextEncoder(), td = new TextDecoder();
+function b64enc(bytes){ let s=''; for (let i=0;i<bytes.length;i+=0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i,i+0x8000)); return btoa(s); }
+function b64dec(str){ const s = atob(str.replace(/\s/g,'')); const b = new Uint8Array(s.length); for (let i=0;i<s.length;i++) b[i]=s.charCodeAt(i); return b; }
+async function deriveKey(pw, salt){
+  const base = await crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2', salt, iterations:250000, hash:'SHA-256'}, base, {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+}
+async function encJSON(key, obj){ const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({name:'AES-GCM', iv}, key, te.encode(JSON.stringify(obj))); return {iv:b64enc(iv), ct:b64enc(new Uint8Array(ct))}; }
+async function decJSON(key, box){ const pt = await crypto.subtle.decrypt({name:'AES-GCM', iv:b64dec(box.iv)}, key, b64dec(box.ct)); return JSON.parse(td.decode(pt)); }
+
+function save(){
+  if (V.mode==='locked') return;
+  if (V.mode==='local'){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ setStatus('⚠ Could not save in this browser (storage full or blocked). Use ⋯ → Backup.'); } return; }
+  if (!V.dirty){ V.dirty = true; V.firstDirty = Date.now(); }
+  setSync('saving');
+  clearTimeout(V.timer);
+  V.timer = setTimeout(flush, Date.now()-V.firstDirty > 45000 ? 0 : 4000);   // batch quick edits into one commit
+}
+async function writeCache(){ try { localStorage.setItem(CACHE_KEY, JSON.stringify(await encJSON(V.key, S))); } catch(e){} }
+async function flush(){
+  if (V.mode!=='unlocked' || !V.dirty) return;
+  if (V.pushing){ clearTimeout(V.timer); V.timer = setTimeout(flush, 1500); return; }
+  V.pushing = true;
+  try { await writeCache(); V.dirty = false; await pushRemote(); setSync('synced'); }
+  catch(e){ V.dirty = true; setSync('error', e.message); clearTimeout(V.timer); V.timer = setTimeout(flush, 30000); }
+  finally { V.pushing = false; }
+}
+async function gh(path, opts={}){
+  return fetch('https://api.github.com'+path, {...opts, cache:'no-store', headers:{'Authorization':'Bearer '+V.token, 'Accept':'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28', ...(opts.headers||{})}});
+}
+async function ghErr(r){ let m = 'GitHub '+r.status; try { const j = await r.json(); if (j.message) m += ': '+j.message; } catch(e){}
+  if (r.status===401) m = 'GitHub says the token is wrong or expired. Make a new one and reset this device.';
+  if (r.status===403 || r.status===404) m += ' (check the token can read & write the data repo)';
+  return m; }
+const dataPath = () => `/repos/${encodeURIComponent(V.owner)}/${encodeURIComponent(V.repo)}/contents/${V.path.split('/').map(encodeURIComponent).join('/')}`;
+async function pullRemote(){
+  const meta = await gh(dataPath());
+  if (meta.status===404){ V.sha = null; return null; }
+  if (!meta.ok) throw new Error(await ghErr(meta));
+  const m = await meta.json(); V.sha = m.sha; V.lastPull = Date.now();
+  let text;
+  if (m.content && m.encoding==='base64') text = td.decode(b64dec(m.content));
+  else { const raw = await gh(dataPath(), {headers:{'Accept':'application/vnd.github.raw'}}); if (!raw.ok) throw new Error(await ghErr(raw)); text = await raw.text(); }
+  return JSON.parse(text);
+}
+async function pushRemote(){
+  const put = () => gh(dataPath(), {method:'PUT', body: JSON.stringify({
+    message: `Update saved places (${S.items.length} places)`,
+    content: b64enc(te.encode(JSON.stringify({format:'savedplacesmap-data-v1', updated:new Date().toISOString(), data:S}))),
+    ...(V.sha ? {sha:V.sha} : {})})});
+  let r = await put();
+  if (r.status===409 || r.status===422){            // changed on another device since we last loaded: merge, then save again
+    const remote = await pullRemote();
+    if (remote && remote.data){ S = mergeData(S, remote.data); renderAll(false); }
+    r = await put();
+  }
+  if (!r.ok) throw new Error(await ghErr(r));
+  V.sha = (await r.json()).content.sha;
+}
+// Combine two copies of the data. Deletions win; otherwise the copy with more of your own work wins per place.
+function mergeData(local, remote){
+  const del = new Set([...(local.deleted||[]), ...(remote.deleted||[])]);
+  const weight = i => (i.status==='manual'?8:0) + (i.catManual?4:0) + (i.status==='ignored'?2:0) + (i.place && !i.approx ? 1 : 0);
+  const m = new Map();
+  for (const i of (remote.items||[])) m.set(i.key, i);
+  for (const i of (local.items||[])){ const o = m.get(i.key); if (!o || weight(i) >= weight(o)) m.set(i.key, i); }
+  return {...freshS(), ...remote, ...local, items:[...m.values()].filter(i=>!del.has(i.key)), deleted:[...del].slice(-5000)};
+}
+async function syncDown(){
+  if (V.mode!=='unlocked') return;
+  setSync('syncing');
+  try {
+    const remote = await pullRemote();
+    if (remote && remote.data){
+      const before = JSON.stringify(remote.data.items||[]);
+      S = mergeData(S, remote.data); migrate(); renderAll(false);
+      if (JSON.stringify(S.items) !== before) save(); else { await writeCache(); setSync('synced'); }
+    } else { save(); }   // first time: create places.json from what's on this device
+  } catch(e){ setSync('error', e.message); }
+}
+function setSync(state, msg){
+  const b = document.getElementById('syncBadge'); if (!b) return;
+  b.style.display = V.mode==='unlocked' ? '' : 'none';
+  b.dataset.state = state;
+  b.textContent = {saving:'☁ Saving…', syncing:'☁ Syncing…', synced:'☁ Saved', error:'⚠ Not saved'}[state] || '☁';
+  b.title = state==='error' ? (msg||'') + ' Your changes are kept on this device and will retry.' : 'Saved to your private GitHub repo '+V.owner+'/'+V.repo;
+  if (state==='error' && msg) setStatus('⚠ '+msg);
+}
+async function saveVaultSecrets(extra={}){
+  const secrets = {token:V.token, owner:V.owner, repo:V.repo, path:V.path, gkey, ...extra};
+  localStorage.setItem(VAULT_KEY, JSON.stringify({v:1, salt:b64enc(V.salt), secrets: await encJSON(V.key, secrets)}));
+}
+window.addEventListener('beforeunload', e=>{ if (V.mode==='unlocked' && V.dirty){ flush(); e.preventDefault(); e.returnValue=''; } });
+document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState==='visible' && V.mode==='unlocked' && !V.dirty && !V.pushing && Date.now()-V.lastPull > 60000) syncDown(); });
+
+function itemText(i){ return [i.caption, i.place&&i.place.name, i.query, i.author].filter(Boolean).join(' '); }
+function who(i){ return i.source==='instagram' ? '@'+i.author : i.author; }
+function allCollections(){ const s=new Set(); S.items.forEach(i=>(i.collections||[]).forEach(c=>s.add(c))); return [...s].sort((a,b)=>a.localeCompare(b)); }
+const baseOf = k => k.split('#')[0];
+const hasLatin = s => /[A-Za-z]{2}/.test(s||'');
+
+// Turn one saved reel into one or more map items (one per place named in the caption).
+function buildItems(r, ctx={}){
+  const key = normUrl(r.url);
+  const a = analyze({caption:r.caption, author:r.author, source:r.source, igLocation:r.igLocation}, {collection:(r.collections||[])[0], dupCoords:ctx.dupCoords});
+  const base = {
+    url:r.url, source:r.source, author:a.author||r.author||'', caption:a.caption, savedAt:r.savedAt||null,
+    thumb:r.thumb||'', isReel:!!r.isReel, collections:[...(r.collections||[])],
+    raw:{caption:r.caption||'', author:r.author||'', igLocation:r.igLocation||null},
+    areas:a.areas, place:null, status:'pending', via:'', query:'', address:'', stop:null, category:'place', catManual:false, approx:false,
+  };
+  const tag = r.igLocation && r.igLocation.lat!=null ? r.igLocation : null;
+  const tagPlace = tag ? {name:tag.name, lat:+tag.lat, lng:+tag.lng, address:tag.address||tag.city||''} : null;
+  const catFor = name => { const c = classify(name); return c!=='place' ? c : classify(a.caption+' '+(tag&&tag.name||'')); };
+  const guess = name => classify(name)==='place';   // category came from the caption, not the place name
+
+  // Specific location tag and at most one place in the caption: trust the tag.
+  if (tag && !a.generic && a.stops.length<=1){
+    const nm = (a.stops[0] && !hasLatin(tag.name)) ? a.stops[0].name : tag.name;
+    return [{...base, key, query:nm, place:{...tagPlace, name:nm}, status:'located', via:'Instagram location tag', category:catFor(nm+' '+(a.stops[0]?a.stops[0].name:''))}];
+  }
+  if (a.stops.length >= 2){
+    return a.stops.map((s,i)=>({...base, key:key+'#'+(i+1), query:s.name, address:s.address||'', stop:{i:i+1, n:a.stops.length}, stopLine: s.line||'',
+      fallback: tag ? tagPlace : null, category:catFor(s.name), catGuess:guess(s.name)}));
+  }
+  if (a.stops.length === 1){
+    const s = a.stops[0];
+    return [{...base, key, query:s.name, address:s.address||'', also:s.also||[], fallback: tag ? tagPlace : null, category:catFor(s.name), catGuess:guess(s.name)}];
+  }
+  // Nothing named in the caption
+  if (tag){ // city-level tag only: show it roughly, flagged
+    return [{...base, key, query:'', place:tagPlace, status:'approx', approx:true, via:'City only (from the location tag)', category:catFor('')}];
+  }
+  return [{...base, key, status:'need', category:catFor('')}];
+}
+
+function coordDupes(raws){
+  const c = {}; raws.forEach(r=>{ const t=r.igLocation; if (t && t.lat!=null){ const k=(+t.lat).toFixed(3)+','+(+t.lng).toFixed(3); c[k]=(c[k]||0)+1; } });
+  return r => { const t=r.igLocation; return !!(t && t.lat!=null && c[(+t.lat).toFixed(3)+','+(+t.lng).toFixed(3)]>=3); };
+}
+
+function addItems(raw){
+  const groups = new Map();
+  S.items.forEach(i=>{ const b=baseOf(i.key); if(!groups.has(b)) groups.set(b,[]); groups.get(b).push(i); });
+  const dup = coordDupes(raw.concat(S.items.map(i=>({igLocation:i.raw&&i.raw.igLocation}))));
+  let added=0, updated=0;
+  for (const r of raw){
+    if (!r.url) continue;
+    const b = normUrl(r.url);
+    const existing = groups.get(b);
+    if (existing){
+      const cols = [...new Set([...(existing[0].collections||[]), ...(r.collections||[])])];
+      const richer = (r.caption||'').length > ((existing[0].raw&&existing[0].raw.caption)||'').length || (r.igLocation && !(existing[0].raw&&existing[0].raw.igLocation));
+      const locked = existing.some(i=>i.status==='manual' || i.status==='ignored' || i.catManual);
+      if (richer && !locked){
+        const merged = {...r, collections:cols, thumb:r.thumb||existing[0].thumb};
+        const fresh = buildItems(merged, {dupCoords:dup(merged)});
+        S.items = S.items.filter(i=>baseOf(i.key)!==b).concat(fresh); groups.set(b, fresh); updated++;
+      } else {
+        existing.forEach(i=>{ i.collections = cols; if (r.thumb) i.thumb = r.thumb; });
+        if (cols.length !== (existing[0].collections||[]).length) updated++;
+      }
+      continue;
+    }
+    const fresh = buildItems(r, {dupCoords:dup(r)});
+    S.items.push(...fresh); groups.set(b, fresh); added++;
+  }
+  save(); return {added, updated};
+}
+
+// One-time upgrade of data saved by the earlier version of this app.
+function migrate(){
+  if (S.v === 6) return;
+  const groups = new Map();
+  S.items.forEach(i=>{ const b=baseOf(i.key); if(!groups.has(b)) groups.set(b,[]); groups.get(b).push(i); });
+  const out = [];
+  const raws = [];
+  for (const [b, g] of groups){
+    const i = g[0];
+    if (i.source==='google' || g.some(x=>x.status==='manual' || x.catManual)) { out.push(...g); continue; }
+    const igLocation = (i.raw && i.raw.igLocation) || (i.via==='Instagram location tag' && i.place ? {name:i.place.name, lat:i.place.lat, lng:i.place.lng, address:i.place.address} : null);
+    raws.push({url:i.url, source:i.source, author:(i.raw&&i.raw.author)||i.author, caption:(i.raw&&i.raw.caption)||i.caption, savedAt:i.savedAt, thumb:i.thumb, isReel:i.isReel, collections:i.collections||[], igLocation});
+  }
+  const dup = coordDupes(raws);
+  raws.forEach(r=>out.push(...buildItems(r, {dupCoords:dup(r)})));
+  S.items = out; S.v = 6; save();
+}
+
+/* ============================================================
+   Geocoding: OpenStreetMap Nominatim first (max 1 request/second),
+   Photon as a fallback only when it is reachable.
+   ============================================================ */
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+let lastNom = 0, photonOk = true;
+async function nomThrottle(){ const w = lastNom + 1100 - Date.now(); if (w>0) await sleep(w); lastNom = Date.now(); }
+async function nominatim(q, limit, center){
+  await nomThrottle();
+  let url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=0&limit=${limit}&q=${encodeURIComponent(q)}`;
+  if (center){ const d = center.big ? 6 : 0.6; url += `&viewbox=${center.lng-d},${center.lat+d},${center.lng+d},${center.lat-d}`; }
+  const r = await fetch(url, {headers:{'Accept-Language':'en'}});
+  if (r.status===429 || r.status===403){ geoStats.blocked++; await sleep(5000); return []; }
+  if (!r.ok) return [];
+  const j = await r.json();
+  return j.map(x=>({name:x.name||x.display_name.split(',')[0], lat:+x.lat, lng:+x.lon, address:x.display_name,
+                    kind:x.category+':'+x.type, type:x.addresstype||x.type||'', importance:+x.importance||0}));
+}
+async function photon(q, limit, center){
+  if (!photonOk) return [];
+  const bias = center ? `&lat=${center.lat}&lon=${center.lng}` : '';
+  try{
+    const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=${limit}${bias}&lang=en`);
+    if (!r.ok) return [];
+    const j = await r.json();
+    return (j.features||[]).map(f=>{ const p=f.properties;
+      return {name:p.name||q, lat:f.geometry.coordinates[1], lng:f.geometry.coordinates[0],
+              address:[p.housenumber && p.street ? p.housenumber+' '+p.street : p.street, p.district||p.locality, p.city, p.state, p.country].filter(Boolean).join(', '),
+              kind:[p.osm_key,p.osm_value].filter(Boolean).join(':'), type:p.type||'', importance:0}; });
+  }catch(e){ photonOk = false; return []; }   // unreachable on this network: stop trying
+}
+const geoStats = {calls:0, blocked:0, errors:0, google:0};
+
+/* ---- Google Places (optional, with the user's own API key; the key stays in this browser only) ---- */
+const GKEY_STORE = 'savedplacesmap-gkey';
+let gkey = ''; try { gkey = localStorage.getItem(GKEY_STORE) || ''; } catch(e){}
+let googleOk = true, googleErr = '';
+function gType(types){
+  const t = types||[];
+  if (t.includes('country')) return 'country';
+  if (t.includes('administrative_area_level_1')) return 'province';
+  if (t.includes('locality') || t.includes('administrative_area_level_2')) return 'city';
+  if (t.some(x=>/^sublocality|^neighborhood$|^colloquial_area$/.test(x))) return 'suburb';
+  if (t.includes('route')) return 'street';
+  if (t.includes('natural_feature') || t.includes('archipelago')) return 'island';
+  return 'house';    // a business or point of interest
+}
+async function googleSearch(q, limit, center, key){
+  const body = {textQuery: q, maxResultCount: Math.min(limit||5, 10), languageCode: 'en'};
+  if (center) body.locationBias = {circle: {center: {latitude: center.lat, longitude: center.lng}, radius: center.big ? 50000 : 20000}};
+  const r = await fetch('https://places.googleapis.com/v1/places:searchText', {method:'POST',
+    headers: {'Content-Type':'application/json', 'X-Goog-Api-Key': key || gkey,
+              'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.types,places.primaryType,places.googleMapsUri'},
+    body: JSON.stringify(body)});
+  const j = await r.json().catch(()=>({}));
+  if (!r.ok){ const msg = (j.error && j.error.message) || ('HTTP '+r.status); const e = new Error(msg); e.status = r.status; throw e; }
+  geoStats.google++;
+  return (j.places||[]).map(p=>({name: (p.displayName&&p.displayName.text)||q, lat: p.location.latitude, lng: p.location.longitude,
+    address: p.formattedAddress||'', kind: 'google:'+(p.primaryType || (p.types||[])[0] || 'place'), type: gType(p.types),
+    importance: 0, gid: p.id, gurl: p.googleMapsUri}));
+}
+// Venue searches: Google when a working key is set (far better for restaurants and bars), else OpenStreetMap.
+async function venueSearch(q, limit=5, center=null){
+  if (gkey && googleOk){
+    try { return await googleSearch(q, limit, center); }
+    catch(e){
+      if (e.status===400 || e.status===403 || e.status===401){ googleOk = false; googleErr = e.message;
+        setStatus('⚠ Google key problem: '+e.message+' Using OpenStreetMap instead. Fix it under 🔑 Google.'); }
+      else if (e.status===429){ await sleep(2000); }
+      else { googleOk = false; googleErr = e.message; }
+    }
+  }
+  return geocode(q, limit, center);
+}
+async function geocode(q, limit=1, center=null){
+  geoStats.calls++;
+  try { const r = await nominatim(q, limit, center); if (r.length) return r; }
+  catch(e){ geoStats.errors++; }
+  return photon(q, limit, center);
+}
+async function setRegion(text){
+  S.region = text.trim(); S.regionCenter=null;
+  if (S.region){ const r = await geocode(S.region); if (r[0]) S.regionCenter={lat:r[0].lat,lng:r[0].lng}; }
+  save();
+}
+function km(a,b){ const R=6371, t=x=>x*Math.PI/180; const d1=t(b.lat-a.lat), d2=t(b.lng-a.lng);
+  const h=Math.sin(d1/2)**2+Math.cos(t(a.lat))*Math.cos(t(b.lat))*Math.sin(d2/2)**2; return 2*R*Math.asin(Math.sqrt(h)); }
+
+// Is this word a real town/region? Cached so each area is looked up once.
+const PLACE_TYPES = /^(city|town|village|hamlet|suburb|district|county|state|country|island|islet|archipelago|locality|neighbourhood|quarter|borough|municipality|region|province)$/;
+async function areaInfo(a){
+  S.areaCache = S.areaCache || {};
+  const k = a.toLowerCase();
+  if (!(k in S.areaCache)){
+    const x = (await geocode(a, 1, null))[0];
+    const ok = x && /^(place|boundary):/.test(x.kind) && (PLACE_TYPES.test(x.type) || /^boundary:administrative/.test(x.kind));
+    const rank = /country/.test(x&&x.type) ? 3 : /state|region|province/.test(x&&x.type) ? 2 : 1;
+    S.areaCache[k] = ok ? {name:a, lat:x.lat, lng:x.lng, imp:x.importance||0, rank, big: rank>1} : null;
+    save();
+  }
+  return S.areaCache[k];
+}
+// Look up the candidates (cached) and ignore obscure matches ("Suit" = a village in Papua New Guinea, "Crab").
+// Start from the most prominent one, then narrow down only to a smaller place that lies inside it:
+// Thailand -> Phuket (province) -> not "Roti" or "Mango" (towns elsewhere); Tokyo -> Shinjuku.
+const AREA_MIN_IMPORTANCE = 0.28;
+async function resolveArea(cands){
+  const found = [];
+  for (const a of (cands||[]).slice(0,4)){ const i = await areaInfo(a); if (i && i.imp >= AREA_MIN_IMPORTANCE) found.push(i); }
+  if (!found.length) return null;
+  found.sort((x,y)=> y.imp - x.imp);
+  let cur = found[0];
+  for (;;){
+    const radius = cur.rank===3 ? 4000 : cur.rank===2 ? 250 : 25;   // a country reaches its far cities (Sydney is ~2,000 km from Australia's centre)
+    const inner = found.filter(f=>f.rank < cur.rank && km(f,cur) <= radius).sort((x,y)=>y.imp-x.imp)[0];
+    if (!inner) break; cur = inner;
+  }
+  return cur;
+}
+// Every plausible area for a reel, best first, e.g. a Phuket beach saved in a "Bangkok" list: [Bangkok, Phuket]
+async function resolveAreas(cands){
+  const first = await resolveArea(cands);
+  if (!first) return [];
+  const others = [];
+  for (const a of (cands||[]).slice(0,4)){
+    const i = S.areaCache[a.toLowerCase()];
+    if (i && i.imp >= AREA_MIN_IMPORTANCE && i.rank < 3 && km(i, first) > 60 && !others.some(o=>km(o,i)<60)) others.push(i);
+  }
+  return [first, ...others].slice(0,2);
+}
+
+// "130/1 Lumpini Place Naradhiwas Rajanagarindra Rd, Thung Wat Don, Sathon, Bangkok 10120, Thailand" ->
+// the full address, then without postcode/country/unit numbers, then street + city, then district + city.
+function addressVariants(addr){
+  if (!addr) return [];
+  const parts = addr.split(/\s*,\s*/).map(s=>s.trim()).filter(Boolean);
+  const clean = parts.map(s=>s.replace(/\b\d{5}\b/g,'').replace(/^\d+[\/\-\d]*\s+/,'').trim())
+                     .filter(s=>s && !COUNTRIES.includes(s.toLowerCase()) && !/^(?:NSW|VIC|QLD|WA|SA|TAS|ACT)\s*\d{4}$/i.test(s));
+  const out = [addr, clean.join(', ')];
+  const roadIdx = clean.findIndex(s=>ROAD_WORD.test(s));
+  const cityPart = clean[clean.length-1] || '';
+  if (roadIdx>=0){
+    const road = clean[roadIdx].replace(/^.*?\b((?:[\p{Lu}][\p{L}'’.-]*\s){0,2}(?:St|Street|Rd|Road|Ave|Avenue|Lane|Ln|Soi|Thanon|Alley|Drive|Dr|Way)\b.*)$/u, '$1');
+    out.push(road + ', ' + cityPart, clean.slice(roadIdx).join(', '));
+  }
+  if (clean.length>=2) out.push(clean.slice(-2).join(', '));
+  return [...new Set(out.filter(Boolean))];
+}
+
+// ---- Does a search result really name the place from the caption? ----
+const NAME_GENERIC = new Set(['the','and','of','de','la','by','at','in','on','a','an','to','restaurant','restaurants','bar','cafe','coffee','shop','store','market','beach','road','rd','street','st','thanon','thai','food','kitchen','house','official','branch','hotel','resort','club','bistro','noodle','noodles','mall','center','centre','night','old','town','new','island','islands','bay','park','temple','viewpoint','view','point','spot','neighborhood','neighbourhood','area','district']);
+const AREA_ALIAS = {bkk:'bangkok', bangkoks:'bangkok'};
+const nameToks = s => fold(s).replace(/['’]/g,'').replace(/\bnumber\b|\bno\.?(?=\s*\d)/g,'no').split(/[^a-z0-9฀-๿぀-ヿ㐀-鿿]+/).filter(Boolean).map(t=>AREA_ALIAS[t]||t);
+function lev1(a,b){ if (Math.abs(a.length-b.length)>1) return false; let i=0,j=0,e=0; while(i<a.length&&j<b.length){ if(a[i]===b[j]){i++;j++;continue;} if(++e>1) return false; if(a.length>b.length) i++; else if(b.length>a.length) j++; else {i++;j++;} } return e+(a.length-i)+(b.length-j)<=1; }
+const tokMatch = (a,b) => a===b || (a.length>=4 && b.length>=4 && (a.startsWith(b)||b.startsWith(a))) || (a.length>=5 && b.length>=5 && lev1(a,b));
+function nameScore(query, name, areaWords){
+  if (/[぀-ヿ㐀-鿿]/.test(query)){            // Japanese/Chinese: shared 2-character runs
+    const q = query.replace(/\s/g,''), n = (name||'').replace(/\s/g,''); let hit=0, tot=0;
+    for (let i=0;i<q.length-1;i++){ if (/[぀-ヿ㐀-鿿]{2}/.test(q.slice(i,i+2))){ tot++; if (n.includes(q.slice(i,i+2))) hit++; } }
+    if (tot) return hit/tot;
+  }
+  const all = nameToks(query).filter(t=>!areaWords.has(t));
+  let Q = all.filter(t=>!NAME_GENERIC.has(t));
+  if (!Q.length) Q = all;
+  if (!Q.length) return 0;
+  const Hall = nameToks(name), H = Hall.filter(t=>!NAME_GENERIC.has(t) && !areaWords.has(t));
+  const hcat = Hall.join(''), qcat = Q.join('');
+  const found = t => Hall.some(h=>tokMatch(t,h)) || (t.length>=5 && hcat.includes(t));
+  let score = Q.filter(found).length / Q.length;
+  if (qcat.length>=5 && (hcat.includes(qcat) || (hcat.length>=5 && qcat.includes(hcat)))) score = Math.max(score, 0.9);
+  // result is a shorter form of the name ("Kinkin" for "Kinkin Sukhumvit 47"): its words all match and it starts with ours
+  if (H.length && H.every(t=>Q.some(q=>tokMatch(q,t))) && tokMatch(Q[0], H[0])) score = Math.max(score, 0.75);
+  return score;
+}
+const THAI_SPELL = [[/\bhaad\b/i,'Had'],[/\bhaad\b/i,'Hat'],[/\bhad\b/i,'Hat'],[/\bhat\b/i,'Had'],[/\bkoh\b/i,'Ko'],[/\bko\b/i,'Koh'],[/\bthong\b/i,'Tong'],[/\btong\b/i,'Thong'],[/\bphra\b/i,'Pra'],[/\bpra\b/i,'Phra'],[/\bchao\b/i,'Jao'],[/\bkhao\b/i,'Kao'],[/\bsoi\b/i,'Soi'],[/\b(\w{4,})(she|shi)\b/i,'$1 $2']];
+function thaiSpellings(s){
+  const out = new Set();
+  for (const [re, to] of THAI_SPELL){ if (re.test(s)){ const v = s.replace(re, to); if (v!==s) out.add(v); } }
+  return [...out].slice(0,3);
+}
+const STREETY_TAIL = /\s+(?:(?:Soi|Sukhumvit|Silom|Thanon|Rd|Road|St|Street|Ave|Avenue|Lane|No\.?)\s*\d*[\w/-]*\s*)+$/i;
+const STREET_IN_NAME = /\b(?:Soi\s+)?(?:Sukhumvit|Silom|Ratchada\w*|Phahon\w*|Charoen\s+\w+|Thong\s*Lo|Ekkamai|(?:[\p{Lu}][\p{L}]+\s+){1,2}(?:Rd|Road|St|Street|Ave|Avenue|Lane)\b)(?:\s+(?:Soi\s+)?\d+[\w/-]*)?/u;
+const TYPE_WORDS = new Set(['museum','beach','market','restaurant','cafe','coffee','bar','club','hotel','resort','mall','temple','park','road','street','island','islands','viewpoint','tailor','bistro','kitchen','noodle','noodles','spa','school','hospital','station','pier','tower','bridge','gallery','bakery','shop','store','sanctuary']);
+const BAD_KIND = /^(waterway|railway:(?!station|halt)|power|landuse|boundary:(?!administrative)|route|public_transport:platform|highway:(?!pedestrian|residential|primary|secondary|tertiary|unclassified|living_street|trunk)|natural:(?!beach|bay|peak|cape|water$|wood|cliff|cave_entrance|spring|hot_spring))/;
+
+// Strip the area out of a name: "Bangkok, Happitat Thailand" -> "Happitat", "Jeh Oh Chula, BKK" -> "Jeh Oh Chula"
+function stripArea(name, areaWords){
+  const parts = name.split(/\s*,\s*/).filter(p=>!nameToks(p).every(t=>areaWords.has(t)));
+  let s = (parts.length ? parts : [name]).join(', ');
+  const toks = s.split(/\s+/);
+  if (toks.length>1 && areaWords.has(fold(toks[toks.length-1]))) toks.pop();
+  if (toks.length>1 && areaWords.has(fold(toks[0])) && !/^(old|new)$/i.test(toks[1]||'')) toks.shift();
+  return toks.join(' ').replace(/[\s,]+$/,'') || name;
+}
+
+async function locateOne(it){
+  let areas = await resolveAreas(it.areas);
+  if (!areas.length && S.region){ const r = await resolveArea([S.region]); if (r) areas = [r]; }
+  if (!areas.length) return {hit:null, area:null, noArea:true};   // searching the whole world gives junk ("BOCCA" -> a hamlet in Italy)
+  let last = null;
+  for (const area of areas){ last = await locateIn(it, area); if (last.hit) return last; }
+  return {...last, area: areas[0]};
+}
+async function locateIn(it, area){
+  const city = area ? area.name.split(',')[0] : '';
+  const areaWords = new Set([...nameToks(city), ...COUNTRIES.flatMap(c=>nameToks(c))].filter(t=>t.length>2));
+  const nm = it.query.replace(/^(?:boat|day|island)?\s*trips?\s+to\s+|^visit(?:ing)?\s+/i,'').replace(/\s+(?:neighbou?rhood|area)$/i,'');
+  const base = stripArea(nm.replace(/\s*\([^)]*\)\s*/g,' ').trim(), areaWords);
+  const paren = (nm.match(/\(([^)]+)\)/)||[])[1];
+  const isAddr = it.address && it.query===it.address;
+  const qs = [];   // [query, kind: 'name' | 'addr', textToMatch]
+  const add = (q, kind, match) => { q = (q||'').replace(/\s+/g,' ').replace(/^[\s,]+|[\s,]+$/g,''); if (q && !qs.some(x=>x[0]===q)) qs.push([q, kind, match||q]); };
+  if (!isAddr){
+    if (city) add(base+', '+city, 'name', base);
+    add(base, 'name', base);
+    if (paren) add(paren + (city ? ', '+city : ''), 'name', paren);
+    (it.also||[]).forEach(a2=>{ const b2 = stripArea(a2, areaWords); add(b2 + (city ? ', '+city : ''), 'name', b2); });
+    // shorter forms of the name, because OpenStreetMap often has just the core name:
+    //  "Aquaria Phuket, Central Floresta" -> "Aquaria Phuket"; "Kinkin Sukhumvit 47" -> "Kinkin"; "Mitr Street" -> "Mitr"
+    const short = new Set();
+    const firstPart = base.split(/\s*,\s*/)[0]; if (firstPart !== base) short.add(firstPart);
+    const noStreet = firstPart.replace(STREETY_TAIL, '').trim(); if (noStreet && noStreet !== firstPart) short.add(noStreet);
+    const core = firstPart.split(/\s+/).filter(t=>!NAME_GENERIC.has(fold(t))).join(' ');
+    if (core && core !== firstPart && core.replace(/\s/g,'').length >= 3) short.add(core);
+    for (const s of short) add(s + (city ? ', '+city : ''), 'name', s);
+    // Thai names are spelled several ways on maps: Haad/Had/Hat, Koh/Ko, Thong/Tong, Phra/Pra…
+    for (const v of thaiSpellings(firstPart)) add(v + (city ? ', '+city : ''), 'name', v);
+  }
+  for (const v of addressVariants(it.address)) add(v, 'addr');
+  // No address given but the name mentions a street ("Kinkin Sukhumvit 47", "…Charoen Nakhon Rd"): pin the street, marked rough
+  if (!it.address){ const st = (it.query.match(STREET_IN_NAME)||[])[0]; if (st && city && st.trim()!==base) add(st.trim() + ', ' + city, 'street', st.trim()); }
+  if (!area && S.region) add(base+', '+S.region, 'name', base);
+  const maxKm = area ? (area.big ? 1500 : 120) : Infinity;
+
+  const pick = (res, kind, match, maxDist, minScore) => {
+    let best = null;
+    for (const r of res){
+      if (area && km(area, r) > maxDist) continue;
+      if (BAD_KIND.test(r.kind||'')) continue;
+      if (kind==='name'){
+        // the city itself is not the venue
+        if (PLACE_TYPES.test(r.type||'') && areaWords.has(fold(r.name)) && !areaWords.has(fold(match))) continue;
+        let s = nameScore(match, r.name, areaWords);
+        // a town/suburb/neighbourhood only counts if it IS the name we looked for ("Ari", "Patong")
+        if (PLACE_TYPES.test(r.type||'') && s < 0.99) continue;
+        // "MAYA Museum" is not "MAYA beach club": if both names say what kind of place they are, they must agree
+        const qt = nameToks(match).filter(t=>TYPE_WORDS.has(t)), rt = nameToks(r.name).filter(t=>TYPE_WORDS.has(t));
+        if (qt.length && rt.length && !qt.some(t=>rt.includes(t))) s *= 0.5;
+        if (s < minScore) continue;
+        if (!best || s > best.s) best = {r, s};
+      } else if (kind==='street'){
+        // the result must really be that street/soi, not some hotel near a similar one
+        const nums = (match.match(/\d+/g)||[]);
+        const nameOk = nameScore(match, r.name, areaWords) >= 0.6 && nums.every(n=>(r.name+' '+(r.address||'')).includes(n));
+        if (nameOk && !best) best = {r, s:0.5};
+      } else if (!best) best = {r, s:0.5};
+    }
+    return best && best.r;
+  };
+  for (const [q, kind, match] of qs){
+    const res = await venueSearch(q, 5, area);
+    const hit = pick(res, kind, match, maxKm, 0.6);
+    if (hit){
+      const coarse = kind==='street' || (kind==='addr' && !/^(house|building|other)$/.test(hit.type||''));
+      return {hit, q, area, coarse};
+    }
+  }
+  // Last resort: search everywhere, but only take an exact name match (e.g. "Yanui Beach" saved in a Bangkok list)
+  if (!isAddr && nameToks(base).filter(t=>!NAME_GENERIC.has(t) && !areaWords.has(t)).length >= 2){
+    const res = qs.some(x=>x[0]===base) ? [] : await venueSearch(base, 5, null);
+    const hit = pick(res, 'name', base, area ? 2500 : Infinity, 0.99);
+    if (hit) return {hit, q: base+' (anywhere)', area:null, coarse:false};
+  }
+  return {hit:null, area};
+}
+
+let locating=false;
+async function locatePending(){
+  if (locating){ locating=false; return; }
+  const todo = S.items.filter(i=>i.status==='pending' && i.query);
+  if (!todo.length){ setStatus('Nothing to locate automatically. Use “Needs a place” to pin the rest by hand.'); return; }
+  locating=true; document.getElementById('locateBtn').textContent='⏹ Stop';
+  let ok=0, miss=0;
+  for (let n=0;n<todo.length && locating;n++){
+    const it = todo[n];
+    setStatus(`Locating ${n+1} of ${todo.length}: “${it.query}”…`);
+    const {hit, area, coarse, q, noArea} = await locateOne(it); it.noArea = !!noArea;
+    if (hit && coarse){
+      it.place = {name: it.query, lat:hit.lat, lng:hit.lng, address: 'Near '+hit.name+(hit.address?', '+hit.address:'')}; it.status='approx'; it.approx=true;
+      it.via = 'Only the area of the address was found (“'+q+'”)'; miss++;
+    } else if (hit){
+      it.place = {name: hit.name, lat:hit.lat, lng:hit.lng, address:hit.address, gid: hit.gid||'', gurl: hit.gurl||''}; it.status='located'; it.approx=false;
+      it.via = (hit.gid ? 'Found on Google' : 'Found on OpenStreetMap')+(area?' (searched in '+area.name+')':''); ok++;
+      if (!it.catManual && (it.catGuess || it.category==='place')){
+        const c = classify(it.query+' '+(hit.kind||'').replace(/[:_]/g,' '));
+        if (c!=='place'){ it.category = c; it.catGuess = false; }
+      }
+    } else if (it.fallback){
+      it.place = it.fallback; it.status='approx'; it.approx=true; it.via='Couldn’t find “'+it.query+'”, showing the reel’s location tag'; miss++;
+    } else if (area){
+      it.place = {name: it.query, lat: area.lat, lng: area.lng, address: 'Somewhere in '+area.name}; it.status='approx'; it.approx=true;
+      it.via='Couldn’t find “'+it.query+'”, pinned roughly in '+area.name; miss++;
+    } else { it.status='need'; it.via = it.noArea ? 'Couldn’t tell which city this is in. Set the Area hint, or pin it yourself.' : 'Not found by the free place search. Pin it yourself.'; miss++; }
+    save(); renderAll(false);
+    if (!(gkey && googleOk)) await sleep(300);
+  }
+  locating=false; document.getElementById('locateBtn').textContent='🔎 Locate pending';
+  linkGoogleSaved(); save(); renderAll(false);
+  setStatus(`Done: ${ok} placed${miss?`, ${miss} only roughly or not at all (see “Needs a place”)`:''}.${gkey&&googleOk?' Searched with Google.':(gkey?' ⚠ Google failed ('+googleErr+'), used OpenStreetMap.':' Tip: add a 🔑 Google key to find more.')} Auto-placed pins can be wrong, so check them on the map.`);
+  renderKeyBtn();
+  fitAll();
+}
+
+/* ============================================================
+   Map
+   ============================================================ */
+const map = L.map('map', {zoomControl:true, worldCopyJump:true}).setView([-33.87,151.21], 3);
+// Free basemaps, no API key. If one fails to load, the next is tried automatically.
+const BASEMAPS = {
+  'Streets (Esri)':   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {maxZoom:19,
+                        attribution:'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, USGS, NGA, EPA, USDA, NPS, &copy; OpenStreetMap contributors'}),
+  'OpenStreetMap':    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19,
+                        attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}),
+  'Satellite (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19,
+                        attribution:'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'}),
+  'Topo (OpenTopoMap)': L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {maxZoom:17, subdomains:'abc',
+                        attribution:'&copy; OpenStreetMap contributors, SRTM | Style &copy; <a href="https://opentopomap.org">OpenTopoMap</a>'}),
+};
+const BASE_NAMES = Object.keys(BASEMAPS);
+let baseName = BASE_NAMES.includes(S.basemap) ? S.basemap : BASE_NAMES[0];
+function useBase(name){
+  Object.values(BASEMAPS).forEach(l=>{ if (map.hasLayer(l)) map.removeLayer(l); });
+  BASEMAPS[name].addTo(map); baseName=name;
+}
+// Auto-fallback: if a street map errors repeatedly before any tile loads, move to the next one.
+BASE_NAMES.forEach((name,i)=>{
+  const layer = BASEMAPS[name]; let ok=0, bad=0;
+  layer.on('tileload', ()=>{ ok++; });
+  layer.on('tileerror', ()=>{
+    bad++;
+    if (!ok && bad===6 && name===baseName && i < 1){
+      useBase(BASE_NAMES[i+1]); setStatus('“'+name+'” map didn’t load, switched to '+BASE_NAMES[i+1]+'. Change it with the layers button on the map.');
+    }
+  });
+});
+useBase(baseName);
+const layersCtl = L.control.layers(BASEMAPS, null, {position:'topright'}).addTo(map);
+map.on('baselayerchange', e=>{ baseName=e.name; S.basemap=e.name; S.basemapByUser=true; save(); });
+
+/* ---- Google Maps background: official Maps JavaScript API with your key, drawn under the app via GoogleMutant ---- */
+let googleMapState = 'off', googleMapErr = '';      // off | loading | on | failed
+function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.async=true; s.onload=res;
+  s.onerror=()=>rej(new Error('Couldn’t load '+src.split('?')[0])); document.head.appendChild(s); }); }
+function googleBaseFailed(msg){
+  googleMapState = 'failed'; googleMapErr = msg;
+  ['Google Maps','Google Satellite'].forEach(n=>{ if (BASEMAPS[n]){ if (map.hasLayer(BASEMAPS[n])) map.removeLayer(BASEMAPS[n]); layersCtl.removeLayer(BASEMAPS[n]); delete BASEMAPS[n]; } });
+  if (!BASEMAPS[baseName]) useBase(BASE_NAMES[0]);
+  setStatus('⚠ Google map: '+msg+' Showing the free map instead.');
+  if (typeof renderKeyBtn==='function') renderKeyBtn();
+}
+async function enableGoogleBase(){
+  if (!gkey || S.googleBase===false || googleMapState==='loading' || googleMapState==='on') return;
+  googleMapState = 'loading';
+  // Google calls this if the key isn't allowed to show maps (e.g. "Maps JavaScript API" not enabled for it)
+  window.gm_authFailure = ()=>googleBaseFailed('Google refused the key for maps. Enable “Maps JavaScript API” for it (links under 🔑 Google).');
+  try {
+    if (!(window.google && google.maps && google.maps.Map)){
+      await new Promise((res, rej)=>{
+        window.__gmReady = res;
+        loadScript('https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(gkey)+'&callback=__gmReady&loading=async&v=weekly').catch(rej);
+        setTimeout(()=>rej(new Error('Google Maps took too long to load.')), 20000);
+      });
+    }
+    if (!(L.gridLayer && L.gridLayer.googleMutant)) await loadScript('https://unpkg.com/leaflet.gridlayer.googlemutant@0.16.0/dist/Leaflet.GoogleMutant.js');
+    if (googleMapState==='failed') return;
+    BASEMAPS['Google Maps'] = L.gridLayer.googleMutant({type:'roadmap', maxZoom:21});
+    BASEMAPS['Google Satellite'] = L.gridLayer.googleMutant({type:'hybrid', maxZoom:21});
+    layersCtl.addBaseLayer(BASEMAPS['Google Maps'], 'Google Maps');
+    layersCtl.addBaseLayer(BASEMAPS['Google Satellite'], 'Google Satellite');
+    googleMapState = 'on';
+    // Use Google by default, unless you picked another map yourself after turning Google on
+    const want = (S.basemap||'').startsWith('Google') ? S.basemap : 'Google Maps';
+    if (!S.basemapByUser || (S.basemap||'').startsWith('Google')) useBase(want);
+  } catch(e){ googleBaseFailed(e.message); }
+}
+function disableGoogleBase(){
+  ['Google Maps','Google Satellite'].forEach(n=>{ if (BASEMAPS[n]){ if (map.hasLayer(BASEMAPS[n])) map.removeLayer(BASEMAPS[n]); layersCtl.removeLayer(BASEMAPS[n]); delete BASEMAPS[n]; } });
+  if (!BASEMAPS[baseName]) useBase(BASE_NAMES[0]);
+  googleMapState = 'off';
+}
+enableGoogleBase();
+const cluster = L.markerClusterGroup({showCoverageOnHover:false, maxClusterRadius:45});
+map.addLayer(cluster);
+const markers = new Map();
+
+function icon(cat, approx){
+  const c = CATS[cat]||CATS.place;
+  return L.divIcon({className:'', html:`<div class="pin${approx?' approx':''}" style="background:${c.color}"><span>${c.emoji}</span></div>`, iconSize:[34,34], iconAnchor:[17,34], popupAnchor:[0,-30]});
+}
+function titleOf(it){
+  if (it.query) return it.query;
+  const first = (it.caption||'').split(/\n|(?<=[.!?])\s/)[0].replace(new RegExp(EMOJI.source,'gu'),'').trim();
+  if (first.length > 3) return first.length > 60 ? first.slice(0,57)+'…' : first;
+  return it.author ? who(it)+'’s reel' : 'Saved reel';
+}
+// Google Maps search for the place by name near its pin (so the right branch comes up); falls back to the coordinates.
+function gmapsUrl(it){
+  if (it.source==='google' && /google\.[^/]+\/maps|maps\.google\./.test(it.url||'')) return it.url;
+  if (it.place && it.place.gid) return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(it.place.name || it.query || 'place') + '&query_place_id=' + encodeURIComponent(it.place.gid);
+  const city = ((it.areas||[])[0]||'').split(',')[0];
+  const name = it.query && !looksLikeAddress(it.query) ? it.query + (city && !fold(it.query).includes(fold(city)) ? ' '+city : '') : '';
+  if (name) return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(name);
+  return it.place ? 'https://www.google.com/maps/search/?api=1&query=' + it.place.lat.toFixed(6) + ',' + it.place.lng.toFixed(6) : 'https://www.google.com/maps';
+}
+function popupHtml(it){
+  const c = CATS[it.category]||CATS.place;
+  return `<div class="pop">
+    ${it.thumb?`<img src="${esc(it.thumb)}" onerror="this.remove()">`:''}
+    <div class="pn">${c.emoji} ${esc(titleOf(it))}</div>
+    ${it.stop?`<div class="pa">Place ${it.stop.i} of ${it.stop.n} in this reel</div>`:''}
+    <div class="pa">${it.approx?'⚠️ Rough location: ':''}${esc(it.place.name!==titleOf(it)?it.place.name+(it.place.address?', ':''):'')}${esc(it.place.address||'')}</div>
+    ${(()=>{const t=tagsOf(it); const tags=[...t.dishes.map(d=>DISH_BY[d][1]+' '+DISH_BY[d][2]),...t.cuisines.map(c=>CUI_BY[c][1]+' '+CUI_BY[c][2]),...t.when.map(w=>WHEN_BY[w][1]+' '+WHEN_BY[w][2])];
+       return (tags.length||distLabel(it)) ? `<div class="tagline">${distLabel(it)?`<span class="tag dist">🏨 ${distLabel(it)}</span>`:''}${tags.map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</div>` : ''})()}
+    <div class="pc" style="margin-top:6px">${esc((it.stop && it.stopLine ? it.stopLine : it.caption||'').slice(0,400))}</div>
+    <div class="m" style="font-size:11px;color:#6f6a62;margin-top:6px"><span class="src ${it.source}">${it.source}</span>${it.author?' · '+esc(who(it)):''}${(it.collections||[]).length?' · 🗂 '+esc(it.collections.join(', ')):''}${it.via?' · '+esc(it.via):''}${(it.inGoogle||[]).length?`<br><b style="color:#188038">⭐ Already in your Google list: ${esc(it.inGoogle.join(', '))}</b>`:''}</div>
+    <div class="pb"><a class="btn" href="${esc(it.url)}" target="_blank" rel="noopener">▶ Reel</a><a class="btn" href="${esc(gmapsUrl(it))}" target="_blank" rel="noopener" title="Open in Google Maps, then tap Save to add it to one of your lists">🗺️ Google Maps</a><button onclick="openEdit('${esc(it.key)}')">✎</button></div>
+  </div>`;
+}
+
+/* ============================================================
+   Rendering
+   ============================================================ */
+let view='all';
+function visible(it){
+  if (S.hidden.includes(it.category)) return false;
+  if (S.list && !(it.collections||[]).includes(S.list)) return false;
+  const q = searchTerm;
+  if (q && !searchText(it).includes(q)) return false;     // whole phrase: "pad thai" doesn't match "pad kra pao … thai"
+  if (S.dish || S.when){ const t = tagsOf(it);
+    if (S.dish && !(S.dish.startsWith('c:') ? t.cuisines.includes(S.dish.slice(2)) : t.dishes.includes(S.dish))) return false;
+    if (S.when && !t.when.includes(S.when)) return false; }
+  if (S.base && S.radius){ if (!it.place || km(S.base, it.place)*1000 > S.radius) return false; }
+  if (view==='hidden') return it.status==='ignored';
+  if (it.status==='ignored') return false;
+  if (view==='mapped' && !it.place) return false;
+  if (view==='need' && it.place && !it.approx) return false;
+  if (it.dupOf && view!=='hidden') return false;
+  if (view==='notgoogle' && (it.source==='google' || (it.inGoogle||[]).length)) return false;
+  return true;
+}
+function renderLists(){
+  const sel=document.getElementById('listSel'); const lists=allCollections();
+  if (S.list && !lists.includes(S.list)) S.list='';
+  sel.style.display = lists.length ? '' : 'none';
+  sel.innerHTML = `<option value="">🗂 All lists</option>` + lists.map(c=>`<option ${c===S.list?'selected':''}>${esc(c)}</option>`).join('');
+}
+function renderChips(){
+  renderLists(); renderTagChips();
+  const counts = {}; S.items.forEach(i=>counts[i.category]=(counts[i.category]||0)+1);
+  document.getElementById('chips').innerHTML = CAT_ORDER.filter(k=>counts[k]).map(k=>
+    `<span class="chip ${S.hidden.includes(k)?'off':''}" data-k="${k}">${CATS[k].emoji} ${CATS[k].label} <b>${counts[k]}</b></span>`).join('')
+    || '<span class="hint">Categories appear after you import.</span>';
+}
+// What a search matches: a place in a multi-place reel matches only its own line, not the whole caption.
+function searchText(it){
+  const own = it.stop ? [it.query, it.stopLine] : [it.caption, it.query];
+  return fold([...own, it.place&&it.place.name, it.place&&!it.approx&&it.place.address, it.author, (it.collections||[]).join(' '), tagLabels(it)].filter(Boolean).join(' '));
+}
+function tagLabels(it){ const t = tagsOf(it);
+  return [...t.dishes.map(d=>DISH_BY[d][2]), ...t.cuisines.map(c=>CUI_BY[c][2]), ...t.when.map(w=>WHEN_BY[w][2])].join(' '); }
+function distLabel(it){ if (!S.base || !it.place) return ''; const d = km(S.base, it.place); return d < 1 ? Math.round(d*100)*10+' m' : d.toFixed(d<10?1:0)+' km'; }
+let showAllDishes = false;
+function renderTagChips(){
+  // count within the other active filters (list, category), ignoring the dish/when filter itself
+  const pool = S.items.filter(i=>i.status!=='ignored' && !S.hidden.includes(i.category) && (!S.list || (i.collections||[]).includes(S.list)));
+  const dc = {}, cc = {}, wc = {};
+  pool.forEach(i=>{ const t = tagsOf(i); t.dishes.forEach(d=>dc[d]=(dc[d]||0)+1); t.cuisines.forEach(c=>cc[c]=(cc[c]||0)+1); t.when.forEach(w=>wc[w]=(wc[w]||0)+1); });
+  const dishes = Object.keys(dc).sort((a,b)=>dc[b]-dc[a]);
+  const cuis = Object.keys(cc).sort((a,b)=>cc[b]-cc[a]);
+  const all = [...dishes.map(d=>[d, DISH_BY[d][1]+' '+DISH_BY[d][2], dc[d]]), ...cuis.map(c=>['c:'+c, CUI_BY[c][1]+' '+CUI_BY[c][2], cc[c]])];
+  const shown = showAllDishes ? all : all.slice(0,10);
+  if (S.dish && !shown.some(x=>x[0]===S.dish)){ const sel = all.find(x=>x[0]===S.dish); if (sel) shown.unshift(sel); }
+  document.getElementById('dishChips').innerHTML = all.length ? shown.map(([k,l,n])=>`<span class="chip ${S.dish===k?'on':''}" data-dish="${k}">${esc(l)} <b>${n}</b></span>`).join('')
+    + (all.length>10 ? `<span class="more" id="moreDishes">${showAllDishes?'less':'+'+(all.length-10)+' more'}</span>` : '') : '';
+  document.getElementById('whenChips').innerHTML = WHENS.filter(w=>wc[w[0]]).map(([k,e,l])=>`<span class="chip ${S.when===k?'on':''}" data-when="${k}">${e} ${l} <b>${wc[k]}</b></span>`).join('');
+  document.getElementById('stayBtn').textContent = S.base ? '📍 '+(S.base.name.length>22?S.base.name.slice(0,21)+'…':S.base.name) : '📍 Near…';
+  document.getElementById('radiusSel').value = String(S.radius||0);
+  document.getElementById('radiusSel').disabled = !S.base;
+}
+function renderList(){
+  const el = document.getElementById('list');
+  if (!S.items.length){
+    el.innerHTML = `<div class="empty"><b>No saved reels yet.</b><br>Import your Instagram or Facebook data with <b>⬆ Import files</b>. Open “How to get your saved reels in” above for the 2-minute walkthrough.</div>`;
+    return;
+  }
+  const items = S.items.filter(visible).sort(S.base
+    ? (a,b)=>(a.place?km(S.base,a.place):1e9) - (b.place?km(S.base,b.place):1e9)
+    : (a,b)=>(b.savedAt||0)-(a.savedAt||0));
+  if (!items.length){ el.innerHTML = `<div class="empty">Nothing matches.</div>`; return; }
+  el.innerHTML = items.slice(0,600).map(it=>{
+    const c = CATS[it.category]||CATS.place;
+    const title = titleOf(it);
+    const meta = (it.stop ? `${it.stop.i}/${it.stop.n} · ` : '') + ((it.place && !it.approx && it.place.address) || (it.author ? who(it)+(it.caption?' — '+it.caption:'') : (it.caption||it.url)));
+    const badge = (it.inGoogle||[]).length ? `<span class="badge gsaved" title="In your Google list: ${esc(it.inGoogle.join(', '))}">⭐ in Google</span>` : it.status==='ignored' ? '<span class="badge">hidden</span>' : it.approx ? '<span class="badge need">rough</span>' : it.place ? '' : (it.status==='pending' && it.query ? '<span class="badge">to locate</span>' : '<span class="badge need">needs place</span>');
+    return `<div class="item" data-k="${esc(it.key)}">
+      <div class="thumb">${it.thumb?`<img src="${esc(it.thumb)}" onerror="this.replaceWith(document.createTextNode('${c.emoji}'))">`:c.emoji}</div>
+      <div style="min-width:0"><div class="t">${esc(title)}</div><div class="m">${distLabel(it)?`<span class="dist">${distLabel(it)}</span> · `:''}${(()=>{const t=tagsOf(it);return [...t.dishes.slice(0,3).map(d=>DISH_BY[d][1]),...t.when.map(w=>WHEN_BY[w][1])].join('')})()} <span class="src ${it.source}">${it.source==='instagram'?'IG':it.source==='facebook'?'FB':it.source==='google'?'G':'web'}</span> · ${esc(meta.slice(0,90))}</div></div>
+      <div>${badge}</div></div>`;
+  }).join('') + (items.length>600?`<div class="empty">Showing 600 of ${items.length}. Search to narrow down.</div>`:'');
+}
+const baseLayer = L.layerGroup().addTo(map);
+function renderBase(){
+  baseLayer.clearLayers();
+  if (!S.base) return;
+  L.marker([S.base.lat,S.base.lng], {icon:L.divIcon({className:'', html:'<div class="base-pin">🏨</div>', iconSize:[30,30], iconAnchor:[15,15]}), zIndexOffset:1000, title:S.base.name})
+    .bindPopup(`<b>${esc(S.base.name)}</b><br><span style="color:#6f6a62;font-size:12px">Where you're staying</span>`).addTo(baseLayer);
+  if (S.radius) L.circle([S.base.lat,S.base.lng], {radius:S.radius, color:'#d9480f', weight:1.5, fillOpacity:0.06, dashArray:'6 6'}).addTo(baseLayer);
+}
+function renderMarkers(){
+  renderBase();
+  cluster.clearLayers(); markers.clear();
+  for (const it of S.items){
+    if (!it.place || !visible(it)) continue;
+    const m = L.marker([it.place.lat,it.place.lng], {icon:icon(it.category, it.approx), title:titleOf(it), opacity: it.approx?0.75:1});
+    m.bindPopup(()=>popupHtml(it), {maxWidth:270});
+    cluster.addLayer(m); markers.set(it.key,m);
+  }
+}
+function renderAll(fit){
+  renderChips(); renderList(); renderMarkers();
+  const live = S.items.filter(i=>i.status!=='ignored');
+  const reels = new Set(live.filter(i=>i.source!=='google').map(i=>baseOf(i.key))).size;
+  const gN = live.filter(i=>i.source==='google' && !i.dupOf).length, starred = live.filter(i=>(i.inGoogle||[]).length).length;
+  document.getElementById('notGoogleTab').style.display = S.items.some(i=>i.source==='google') ? '' : 'none';
+  const exact = live.filter(i=>i.place && !i.approx).length, rough = live.filter(i=>i.approx).length;
+  const pending = live.filter(i=>i.status==='pending' && i.query).length, need = live.filter(i=>!i.place && i.status!=='pending').length;
+  const hiddenN = S.items.length - live.length;
+  document.getElementById('hiddenTab').style.display = hiddenN ? '' : 'none';
+  document.getElementById('hiddenTab').textContent = 'Hidden ' + hiddenN;
+  if (!locating) setStatus(S.items.length ? `${reels} reels${gN?` + ${gN} Google saves`:''} → ${live.length - live.filter(i=>i.dupOf).length} places${starred?` · ⭐ ${starred} already in Google`:''} · ${exact} pinned${rough?` · ${rough} rough`:''}${pending?` · ${pending} ready to locate (press 🔎)`:''}${need?` · ${need} need you`:''}` : '');
+  renderCounts();
+  if (fit) fitAll();
+}
+function fitAll(){
+  const pts = S.items.filter(i=>i.place && visible(i)).map(i=>[i.place.lat,i.place.lng]);
+  const pad = {paddingTopLeft:[panelCovers()?470:40, 80], paddingBottomRight:[40, 60], maxZoom:15};
+  if (S.base && S.radius){ map.fitBounds(L.latLng(S.base.lat,S.base.lng).toBounds(S.radius*2.2), pad); return; }
+  if (S.base) pts.push([S.base.lat,S.base.lng]);
+  if (pts.length) map.fitBounds(pts, pad);
+}
+function setStatus(t){ document.getElementById('status').textContent=t; }
+document.getElementById('status').onclick = e=>{ if (!locating) e.target.textContent=''; };   // tap to dismiss
+
+/* ============================================================
+   Edit / place picker modal
+   ============================================================ */
+let picking=null;
+function openEdit(key){
+  const it = S.items.find(i=>i.key===key); if (!it) return;
+  map.closePopup();
+  const card = document.getElementById('card');
+  card.innerHTML = `
+    <h2>${it.place?'Edit place':'Pin this reel'}</h2>
+    <div class="m" style="font-size:12px;color:var(--muted)"><span class="src ${it.source}">${it.source}</span>${it.author?' · '+esc(who(it)):''} · <a href="${esc(it.url)}" target="_blank" rel="noopener">open reel ↗</a></div>
+    ${it.caption?`<div class="cap">${esc(it.caption)}</div>`:'<div class="hint">No caption in your data. Open the reel to see where it is.</div>'}
+    <div class="row" style="margin-top:10px">
+      <input id="pq" type="text" placeholder="Search a place or address" value="${esc(it.place?it.place.name:it.query)}">
+      <button class="primary" id="pgo">Search</button>
+    </div>
+    <div class="row" style="margin-top:6px"><label class="small" for="parea">Search in</label>
+      <input id="parea" type="text" placeholder="City or area, e.g. Phuket" value="${esc((it.areas||[])[0]||S.region||'')}"></div>
+    <div id="pres"></div>
+    <div class="row" style="margin-top:10px">
+      <button id="ppick">🖱 Click on map instead</button>
+      <label class="small">Category</label>
+      <select id="pcat">${CAT_ORDER.map(k=>`<option value="${k}" ${k===it.category?'selected':''}>${CATS[k].emoji} ${CATS[k].label}</option>`).join('')}</select>
+    </div>
+    ${it.place?`<div class="hint">Currently: ${esc(it.place.name)}, ${esc(it.place.address||'')}</div>`:''}
+    <div class="row" style="margin-top:14px;justify-content:space-between">
+      <div class="row">${it.place?'<button id="pclear">Remove pin</button>':''}<button id="pign">${it.status==='ignored'?'↩ Show again':'🙈 Not a place'}</button><button id="pdel">Delete</button></div>
+      <button id="pclose">Done</button>
+    </div>`;
+  document.getElementById('modal').classList.add('show');
+  const doSearch = async ()=>{
+    const q = document.getElementById('pq').value.trim(); if (!q) return;
+    const box = document.getElementById('pres'); box.innerHTML='<div class="hint">Searching…</div>';
+    const ar = document.getElementById('parea').value.trim();
+    const area = ar ? await resolveArea([ar]) : null;
+    let res = await venueSearch(ar && !fold(q).includes(fold(ar.split(',')[0])) ? q+', '+ar.split(',')[0] : q, 6, area);
+    if (!res.length) res = await venueSearch(q, 6, area);
+    box.innerHTML = res.length ? `<div class="results">${res.map((r,i)=>`<div class="res" data-i="${i}">${esc(r.name)}<small>${esc(r.address)}</small></div>`).join('')}</div>`
+                               : '<div class="hint">No matches. Try a different spelling or add the suburb or city, or click on the map instead.</div>';
+    box.querySelectorAll('.res').forEach(el=>el.onclick=()=>{
+      const r = res[+el.dataset.i];
+      it.place = {name:r.name, lat:r.lat, lng:r.lng, address:r.address, gid:r.gid||'', gurl:r.gurl||''}; it.status='manual'; it.approx=false; it.via='Pinned by you';
+      if (!it.query) it.query = r.name;
+      if (!it.catManual) it.category = classify(itemText(it)+' '+(r.kind||''));
+      document.getElementById('pcat').value = it.category;
+      save(); renderAll(false); closeModal(); map.flyTo([r.lat,r.lng], 16);
+      setTimeout(()=>{ const m=markers.get(it.key); if(m) cluster.zoomToShowLayer(m,()=>m.openPopup()); }, 900);
+    });
+  };
+  document.getElementById('pgo').onclick=doSearch;
+  document.getElementById('pq').onkeydown=e=>{ if(e.key==='Enter') doSearch(); };
+  document.getElementById('pcat').onchange=e=>{ it.category=e.target.value; it.catManual=true; save(); renderAll(false); };
+  document.getElementById('ppick').onclick=()=>{ picking=it; closeModal(); document.body.classList.add('picking'); setStatus('Click the map where this place is (Esc to cancel).'); };
+  const pc = document.getElementById('pclear'); if (pc) pc.onclick=()=>{ it.place=null; it.approx=false; it.status=it.query?'pending':'need'; save(); renderAll(false); closeModal(); };
+  document.getElementById('pign').onclick=()=>{ it.status = it.status==='ignored' ? (it.place?'located':(it.query?'pending':'need')) : 'ignored'; save(); renderAll(false); closeModal(); };
+  document.getElementById('pdel').onclick=()=>{ S.deleted = [...(S.deleted||[]), it.key]; S.items = S.items.filter(x=>x!==it); save(); renderAll(false); closeModal(); };
+  document.getElementById('pclose').onclick=closeModal;
+  if (!it.place && it.query) doSearch();
+}
+function closeModal(){ document.getElementById('modal').classList.remove('show'); }
+document.getElementById('modal').addEventListener('click', e=>{ if (e.target.id==='modal') closeModal(); });
+document.addEventListener('keydown', e=>{ if (e.key==='Escape'){ closeModal(); if (picking){ picking=null; document.body.classList.remove('picking'); renderAll(false);} } });
+map.on('click', async e=>{
+  if (!picking) return;
+  const it = picking; picking=null; document.body.classList.remove('picking');
+  let name = it.query || (it.author?who(it):'Saved place'), address='';
+  try{ const r = await fetch(`https://photon.komoot.io/reverse?lat=${e.latlng.lat}&lon=${e.latlng.lng}`); const j=await r.json();
+       const p=j.features&&j.features[0]&&j.features[0].properties; if(p){ address=[p.name,p.street,p.city,p.country].filter(Boolean).join(', '); if(!it.query && p.name) name=p.name; } }catch(err){}
+  it.place={name, lat:e.latlng.lat, lng:e.latlng.lng, address}; it.status='manual'; it.approx=false; it.via='Pinned by you';
+  save(); renderAll(false);
+  const m=markers.get(it.key); if (m) m.openPopup();
+});
+
+/* ============================================================
+   Google key settings
+   ============================================================ */
+function renderKeyBtn(){ const b = document.getElementById('gkeyBtn'); if (!b) return;
+  b.textContent = gkey ? (googleOk ? '🔑 Google ✓' : '🔑 Google ⚠') : '🔑 Google'; }
+function openGoogleKey(){
+  const card = document.getElementById('card');
+  const roughN = S.items.filter(i=>i.query && (i.approx || i.status==='need') && i.status!=='manual' && i.status!=='ignored').length;
+  const osmN = S.items.filter(i=>i.query && i.status==='located' && i.place && !i.place.gid && i.via!=='Instagram location tag').length;
+  card.innerHTML = `<h2>🔑 Find places with Google</h2>
+    <p class="hint">With your own Google key the app finds places with Google (far better for restaurants, cafés and bars) and can show the <b>Google Maps</b> map. Google has a free monthly allowance for both (5,000 place searches); your collection needs a few hundred. The key stays only in this browser and is never put in backups or exports.</p>
+    <details style="margin:8px 0" ${gkey?'':'open'}><summary>How to get a key (about 5 minutes)</summary><ol>
+      <li>Open <a href="https://console.cloud.google.com/google/maps-apis/start" target="_blank" rel="noopener">Google Maps Platform → Get started</a>, sign in, create a project and add billing (Google asks for a card; you stay within the free allowance).</li>
+      <li>Enable <a href="https://console.cloud.google.com/apis/library/places.googleapis.com" target="_blank" rel="noopener">Places API (New)</a> (finding places) and <a href="https://console.cloud.google.com/apis/library/maps-backend.googleapis.com" target="_blank" rel="noopener">Maps JavaScript API</a> (the map).</li>
+      <li>Go to <a href="https://console.cloud.google.com/google/maps-apis/credentials" target="_blank" rel="noopener">Keys &amp; Credentials</a> → Create credentials → API key. Edit it → API restrictions → Restrict key → tick <b>Places API (New)</b> and <b>Maps JavaScript API</b> → Save. ${location.protocol.startsWith('http') ? `Under “Application restrictions” choose <b>Websites</b> and add <code>${esc(location.origin)}/*</code>, so the key only works on this site.` : `Leave “Application restrictions” as None (this copy runs from a file, so there's no website to lock it to). Keep the key to yourself.`}</li>
+      <li><b>Never get charged:</b> quotas are set per API. Open <a href="https://console.cloud.google.com/google/maps-apis/quotas" target="_blank" rel="noopener">Quotas</a> and do this twice:
+        <br>• Pick <b>Places API (New)</b> in the API dropdown → tick <i>SearchTextRequest per day</i> → Edit → untick Unlimited → <b>150</b> → Submit.
+        <br>• Pick <b>Maps JavaScript API</b> → tick <i>Map loads per day</i> → Edit → untick Unlimited → <b>300</b> → Submit.
+        <br>150 a day stays under the 5,000 free place searches a month; 300 map loads a day stays under the 10,000 free. If you hit a cap, that service just pauses until the next day.</li>
+      <li>Paste the key below. Google's own guide: <a href="https://developers.google.com/maps/documentation/places/web-service/get-api-key" target="_blank" rel="noopener">Set up the Places API</a>.</li>
+    </ol></details>
+    <div class="row"><input id="gk" type="password" placeholder="Paste your API key (starts with AIza…)" value="${esc(gkey)}"><button class="primary" id="gktest">Save &amp; test</button></div>
+    <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="gkmap" ${S.googleBase===false?'':'checked'}> Use the Google Maps map as the background</label>
+    ${googleMapState==='failed'?`<div class="hint" style="color:var(--warn)">⚠ Map: ${esc(googleMapErr)}</div>`:''}
+    <div id="gkmsg" class="hint">${gkey ? (googleOk ? 'Key saved.' : '⚠ Last error: '+esc(googleErr)) : 'No key yet: using OpenStreetMap.'}</div>
+    <div class="row" style="margin-top:12px">
+      <button id="gkrough" ${gkey&&roughN?'':'disabled'}>Re-check rough &amp; missing with Google (${roughN})</button>
+      <button id="gkall" ${gkey&&(roughN+osmN)?'':'disabled'}>Re-check everything not pinned by you (${roughN+osmN})</button>
+    </div>
+    <div class="row" style="margin-top:12px;justify-content:space-between">${gkey?'<button id="gkdel">Remove key</button>':'<span></span>'}<button id="gkclose">Close</button></div>`;
+  document.getElementById('modal').classList.add('show');
+  const msg = document.getElementById('gkmsg');
+  document.getElementById('gktest').onclick = async ()=>{
+    const k = document.getElementById('gk').value.trim(); if (!k){ msg.textContent = 'Paste a key first.'; return; }
+    msg.textContent = 'Testing…';
+    try {
+      const r = await googleSearch('Sydney Opera House', 1, null, k);
+      gkey = k; googleOk = true; googleErr = '';
+      if (V.mode==='unlocked') await saveVaultSecrets(); else { try { localStorage.setItem(GKEY_STORE, k); } catch(e){} }
+      msg.innerHTML = r.length ? '✅ Works: found “'+esc(r[0].name)+'”. Google will be used from now on.' : '✅ Key accepted.';
+      renderKeyBtn(); googleMapState = googleMapState==='failed' ? 'off' : googleMapState; enableGoogleBase(); setTimeout(openGoogleKey, 900);
+    } catch(e){
+      msg.innerHTML = '❌ '+esc(e.message)+'<br>Check that <b>Places API (New)</b> is enabled for the key’s project and billing is on.';
+    }
+  };
+  const recheck = all => {
+    let n = 0;
+    S.items.forEach(i=>{
+      if (!i.query || i.status==='manual' || i.status==='ignored' || i.via==='Instagram location tag') return;
+      const rough = i.approx || i.status==='need';
+      const osm = i.status==='located' && i.place && !i.place.gid;
+      if (rough || (all && osm)){ i.status='pending'; i.place = null; i.approx = false; n++; }
+    });
+    save(); closeModal(); renderAll(false); locatePending();
+    setStatus(`Re-checking ${n} places with Google…`);
+  };
+  const b1 = document.getElementById('gkrough'); if (b1) b1.onclick = ()=>recheck(false);
+  const b2 = document.getElementById('gkall'); if (b2) b2.onclick = ()=>recheck(true);
+  const d = document.getElementById('gkdel'); if (d) d.onclick = async ()=>{ gkey=''; try{ localStorage.removeItem(GKEY_STORE); }catch(e){} if (V.mode==='unlocked') await saveVaultSecrets(); disableGoogleBase(); renderKeyBtn(); openGoogleKey(); };
+  document.getElementById('gkmap').onchange = e=>{ S.googleBase = e.target.checked; save();
+    if (e.target.checked){ if (googleMapState==='failed') googleMapState='off'; enableGoogleBase(); } else disableGoogleBase(); };
+  document.getElementById('gkclose').onclick = closeModal;
+}
+document.getElementById('gkeyBtn').onclick = openGoogleKey;
+renderKeyBtn();
+
+/* ============================================================
+   Where I'm staying + radius
+   ============================================================ */
+let pickingBase = false;
+function openStay(){
+  const card = document.getElementById('card');
+  card.innerHTML = `<h2>📍 Near where?</h2>
+    <p class="hint">Your hotel, an address, a beach, a suburb or an island (e.g. <i>Koh Samui</i>). Or click the map, or use your location. Only places within the distance you pick are shown, nearest first. Tip: you can also type <b>pad thai near Koh Samui</b> straight into the search bar.</p>
+    <div class="row" style="margin-top:10px"><input id="sq" type="text" placeholder="e.g. Avani Riverside Bangkok, or 23 Soi Sukhumvit" value="${esc(S.base?S.base.name:'')}"><button class="primary" id="sgo">Search</button></div>
+    <div id="sres"></div>
+    <div class="row" style="margin-top:10px"><button id="spick">🖱 Click on map</button><button id="sme">📍 Use my location</button>${S.base?'<button id="sclear">Clear</button>':''}</div>
+    <div class="row" style="margin-top:14px;justify-content:flex-end"><button id="sclose">Close</button></div>`;
+  document.getElementById('modal').classList.add('show');
+  const set = (name, lat, lng, type) => { setNear(name, lat, lng, type); closeModal(); };
+  const go = async ()=>{
+    const q = document.getElementById('sq').value.trim(); if (!q) return;
+    const box = document.getElementById('sres'); box.innerHTML = '<div class="hint">Searching…</div>';
+    const res = await venueSearch(q, 6, S.regionCenter||null);
+    box.innerHTML = res.length ? `<div class="results">${res.map((r,i)=>`<div class="res" data-i="${i}">${esc(r.name)}<small>${esc(r.address)}</small></div>`).join('')}</div>`
+                               : '<div class="hint">Nothing found. Try the street address, or click on the map instead.</div>';
+    box.querySelectorAll('.res').forEach(el=>el.onclick=()=>{ const r = res[+el.dataset.i]; set(r.name, r.lat, r.lng, r.type); });
+  };
+  document.getElementById('sgo').onclick = go;
+  document.getElementById('sq').onkeydown = e=>{ if (e.key==='Enter') go(); };
+  document.getElementById('spick').onclick = ()=>{ pickingBase = true; closeModal(); document.body.classList.add('picking'); setStatus('Click the map where you are staying (Esc to cancel).'); };
+  document.getElementById('sme').onclick = ()=>{
+    if (!navigator.geolocation){ setStatus('This browser can’t share your location. Search or click the map instead.'); return; }
+    setStatus('Getting your location…');
+    navigator.geolocation.getCurrentPosition(p=>set('My location', p.coords.latitude, p.coords.longitude),
+      ()=>setStatus('Location not available. Allow location for this page, or search / click the map instead.'), {timeout:10000});
+  };
+  const sc = document.getElementById('sclear'); if (sc) sc.onclick = ()=>{ S.base=null; S.radius=0; save(); closeModal(); renderAll(true); };
+  document.getElementById('sclose').onclick = closeModal;
+}
+document.getElementById('stayBtn').onclick = openStay;
+document.getElementById('radiusSel').onchange = e=>{ S.radius = +e.target.value; save(); renderAll(true); };
+map.on('click', async e=>{
+  if (!pickingBase) return;
+  pickingBase = false; document.body.classList.remove('picking');
+  let name = 'Where I’m staying';
+  try { const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&lat=${e.latlng.lat}&lon=${e.latlng.lng}`).then(r=>r.json()); if (r && (r.name || r.display_name)) name = r.name || r.display_name.split(',').slice(0,2).join(','); } catch(err){}
+  S.base = {name, lat:e.latlng.lat, lng:e.latlng.lng}; if (!S.radius) S.radius = 2000; save(); renderAll(true);
+});
+document.getElementById('dishChips').onclick = e=>{
+  if (e.target.id==='moreDishes'){ showAllDishes = !showAllDishes; renderTagChips(); return; }
+  const c = e.target.closest('.chip'); if (!c) return; S.dish = S.dish===c.dataset.dish ? '' : c.dataset.dish; save(); renderAll(true);
+};
+document.getElementById('whenChips').onclick = e=>{
+  const c = e.target.closest('.chip'); if (!c) return; S.when = S.when===c.dataset.when ? '' : c.dataset.when; save(); renderAll(true);
+};
+
+/* ============================================================
+   Google My Maps export (CSV). Google has no API to write to your saved lists;
+   My Maps imports this file and shows it in the Google Maps app under Saved > Maps.
+   ============================================================ */
+function csvCell(v){ v = String(v==null?'':v).replace(/\r?\n+/g,' ').trim(); return /[",]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; }
+function myMapsCsv(items){
+  const head = ['Name','Latitude','Longitude','Food type','Category','Dishes','When','City','Address','Reel','Google Maps','List','Notes'];
+  const rows = items.map(it=>{
+    const t = tagsOf(it), c = CATS[it.category]||CATS.place;
+    const foodType = t.dishes.length ? DISH_BY[t.dishes[0]][2] : t.cuisines.length ? CUI_BY[t.cuisines[0]][2] : c.label;
+    return [titleOf(it), it.place.lat.toFixed(6), it.place.lng.toFixed(6), foodType, c.label,
+      t.dishes.map(d=>DISH_BY[d][2]).concat(t.cuisines.map(x=>CUI_BY[x][2])).join(', '), t.when.map(w=>WHEN_BY[w][2]).join(', '),
+      ((it.areas||[])[0]||'').split(',')[0], it.place.address||'', it.url, gmapsUrl(it), (it.collections||[]).join(', '),
+      (it.approx?'ROUGH LOCATION. ':'') + (it.stop && it.stopLine ? it.stopLine : (it.caption||'')).slice(0,300)];
+  });
+  return '﻿' + [head, ...rows].map(r=>r.map(csvCell).join(',')).join('\r\n');
+}
+
+/* ============================================================
+   More menu: backup / restore / clear
+   ============================================================ */
+document.getElementById('moreBtn').onclick=()=>{
+  const card=document.getElementById('card');
+  card.innerHTML=`<h2>Your data</h2>
+    <p class="hint">Everything is stored only in this browser. Back it up to move it to another computer or browser.</p>
+    <div class="row" style="margin-top:10px">
+      <button id="bk">⬇ Download backup</button>
+      <button id="gm" class="primary">⬇ Google My Maps file</button>
+      <button id="gj">⬇ Export GeoJSON</button>
+      <button id="rp">↻ Re-sort categories</button>
+      <button id="rs">↻ Re-read captions</button>
+      <button id="clr" style="color:#c92a2a">Clear everything</button>
+    </div>
+    <p class="hint"><b>Google My Maps file</b> exports what's on the map right now, so filter first (e.g. a list, 🥟 Dumplings, or within 2 km of your hotel). Then go to <code>mymaps.google.com</code> → Create a new map → Import → choose the file, pick <i>Latitude/Longitude</i> for position and <i>Name</i> for the title. Click the layer's style (paint roller) → <i>Style by data column: Food type</i> for colours. The map shows in the Google Maps app under Saved → Maps. To save a place into your real Google Maps lists, open its pin here and tap 🗺️ Google Maps → Save.</p>
+    <p class="hint">To restore a backup, use ⬆ Import files and pick the backup file.</p>
+    <div class="row" style="margin-top:12px;justify-content:flex-end"><button id="mc">Close</button></div>`;
+  document.getElementById('modal').classList.add('show');
+  document.getElementById('bk').onclick=()=>download('saved-places-backup.json', JSON.stringify({format:'savedplacesmap-backup-v1', ...S}));
+  document.getElementById('gm').onclick=()=>{
+    const items = S.items.filter(i=>i.place && visible(i));
+    const name = 'saved-places' + (S.list?'-'+S.list:'') + (S.dish?'-'+(S.dish.startsWith('c:')?CUI_BY[S.dish.slice(2)][2]:DISH_BY[S.dish][2]):'') + (S.when?'-'+S.when:'');
+    download(name.toLowerCase().replace(/[^a-z0-9]+/g,'-') + '.csv', myMapsCsv(items), 'text/csv');
+    setStatus(`Exported ${items.length} places (what's shown on the map right now). Import it at mymaps.google.com: Create a new map → Import.`);
+  };
+  document.getElementById('gj').onclick=()=>download('saved-places.geojson', JSON.stringify({type:'FeatureCollection', features:S.items.filter(i=>i.place).map(i=>({type:'Feature',
+      geometry:{type:'Point',coordinates:[i.place.lng,i.place.lat]},
+      properties:{name:i.place.name,address:i.place.address,category:CATS[i.category].label,url:i.url,source:i.source,author:i.author,caption:i.caption}}))}));
+  document.getElementById('rs').onclick=()=>{ S.v=0; migrate(); renderAll(true); closeModal(); setStatus('Captions re-read. Pins you placed by hand were kept.'); };
+  document.getElementById('rp').onclick=()=>{ S.items.forEach(i=>{ if(!i.catManual) i.category=classify(itemText(i)); }); save(); renderAll(false); closeModal(); };
+  document.getElementById('clr').onclick=(e)=>{ if (e.target.dataset.sure){ S.deleted = [...(S.deleted||[]), ...S.items.map(i=>i.key)]; S.items=[]; save(); renderAll(false); closeModal(); } else { e.target.dataset.sure=1; e.target.textContent='Click again to confirm'; } };
+  document.getElementById('mc').onclick=closeModal;
+};
+function download(name, text, type){
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type:type||'application/json'})); a.download=name;
+  document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();},500);
+}
+
+/* ============================================================
+   Wiring
+   ============================================================ */
+document.getElementById('fileIn').onchange=async e=>{
+  let added=0, updated=0, failed=[];
+  for (const f of e.target.files){
+    try{
+      const text = await f.text();
+      if (/\.csv$/i.test(f.name) || /^\ufeff?\s*"?Title"?\s*,/i.test(text)){
+        const g = parseTakeoutCsv(text, f.name);
+        if (!g){ failed.push(f.name); continue; }
+        const r = addGoogleItems(g); added+=r.added; updated+=r.updated; continue;
+      }
+      const json = JSON.parse(text);
+      const gj = json.type==='FeatureCollection' && json.format!=='savedplacesmap-backup-v1' ? parseTakeoutGeoJson(json, f.name) : null;
+      if (gj){ const r = addGoogleItems(gj); added+=r.added; updated+=r.updated; continue; }
+      if (json.format==='savedplacesmap-backup-v1'){
+        S = Object.assign({items:[],region:'',regionCenter:null,hidden:[],list:''}, json); delete S.format; save();
+        migrate(); document.getElementById('region').value=S.region||''; added += S.items.length; continue;
+      }
+      const raw = /^savedmap-(instagram|facebook)-v1$/.test(json.format) ? parseCollector(json) : parseMetaExport(json, f.name);
+      const r = addItems(raw); added+=r.added; updated+=r.updated;
+    }catch(err){ failed.push(f.name); }
+  }
+  e.target.value='';
+  linkGoogleSaved(); save();
+  if (added){ document.getElementById('howto').open = false; openPanel('places'); }
+  if (!locating && S.items.some(i=>i.status==='pending' && i.query)) setTimeout(()=>locatePending(), 50);   // start finding places straight away
+  renderAll(true);
+  const pending = S.items.filter(i=>i.status==='pending'&&i.query).length;
+  setStatus(`Imported ${added} new${updated?`, updated ${updated}`:''}${failed.length?` · couldn't read: ${failed.join(', ')}`:''}.` +
+            (pending?` ${pending} places found in captions. Finding them on the map now…`:''));
+};
+document.getElementById('locateBtn').onclick=locatePending;
+document.getElementById('region').value=S.region||'';
+document.getElementById('region').onchange=async e=>{ setStatus('Setting area…'); await setRegion(e.target.value); setStatus(S.regionCenter?'Area set. Searches will favour '+S.region+'.':'Couldn’t find that area; searches won’t be biased.'); if(S.regionCenter && !S.items.some(i=>i.place)) map.setView([S.regionCenter.lat,S.regionCenter.lng],11); };
+/* ============================================================
+   Search bar: "pad thai", "pad thai near Koh Samui", "dumplings in Patong"
+   ============================================================ */
+var searchTerm = '';
+const NEAR_RE = /^(.*?)\s+(?:near|around|close to|within \d+\s*(?:k?m)\s+of|in|at)\s+(.{3,})$/i;
+function radiusFor(type, name){
+  if (/country/.test(type)) return 50000;
+  if (/province|state|region/.test(type)) return 50000;
+  if (/city|town|island|archipelago|municipality|county/.test(type) || /^(ko|koh)\s/i.test(name)) return 15000;
+  if (/suburb|district|village|neighbourhood|quarter|locality|hamlet|borough/.test(type)) return 3000;
+  return 2000;   // a hotel or address
+}
+function setNear(name, lat, lng, type){
+  S.base = {name, lat:+lat, lng:+lng};
+  S.radius = radiusFor(type||'', name);
+  save(); renderAll(true);
+  setStatus(`Showing places within ${S.radius>=1000?S.radius/1000+' km':S.radius+' m'} of ${name}, nearest first. Change the distance in the bar at the top.`);
+}
+function parseSearch(){
+  const raw = document.getElementById('search').value.trim();
+  const m = raw.match(NEAR_RE);
+  searchTerm = fold(m ? m[1] : raw).trim();
+  document.getElementById('searchClear').style.display = raw ? '' : 'none';
+  return m ? m[2].trim() : '';
+}
+let lastNear = '';
+async function runNear(place){
+  if (!place || fold(place)===fold(lastNear)) return;
+  lastNear = place;
+  setStatus('Finding '+place+'…');
+  // An island/area name is best looked up as an area; a hotel as a venue. Try the area lookup first.
+  let r = null;
+  try { const a = (await geocode(place, 1, null))[0]; if (a && (PLACE_TYPES.test(a.type) || /^(place|boundary|natural):/.test(a.kind))) r = a; } catch(e){}
+  if (!r){ const v = await venueSearch(place, 1, S.regionCenter||null); r = v[0]; }
+  if (!r){ setStatus('Couldn’t find “'+place+'”. Try adding the city or country.'); lastNear=''; return; }
+  setNear(r.name || place, r.lat, r.lng, r.type);
+}
+let searchTimer = null;
+document.getElementById('search').oninput = ()=>{
+  const place = parseSearch(); renderAll(false);
+  clearTimeout(searchTimer);
+  if (place) searchTimer = setTimeout(()=>runNear(place), 900);
+};
+document.getElementById('search').onkeydown = e=>{
+  if (e.key==='Enter'){ clearTimeout(searchTimer); const place = parseSearch(); if (place) runNear(place); else { renderAll(true); } openPanel('places'); }
+};
+document.getElementById('searchClear').onclick = ()=>{
+  const hadNear = NEAR_RE.test(document.getElementById('search').value.trim());
+  document.getElementById('search').value=''; parseSearch(); lastNear='';
+  if (hadNear){ S.base=null; S.radius=0; save(); }
+  renderAll(true);
+};
+
+/* ============================================================
+   Drawer: list of places / filters & import, over the map
+   ============================================================ */
+const panelEl = document.getElementById('panel');
+const isMobile = () => window.innerWidth <= 760;
+function panelCovers(){ const p = document.getElementById('panel'); return p.classList.contains('open') && window.innerWidth > 760; }
+function openPanel(pane){
+  panelEl.classList.add('open');
+  document.querySelectorAll('.dtab').forEach(t=>t.classList.toggle('on', t.dataset.pane===pane));
+  document.getElementById('pane-places').hidden = pane!=='places';
+  document.getElementById('pane-setup').hidden = pane!=='setup';
+  panelEl.dataset.pane = pane;
+}
+function closePanel(){ panelEl.classList.remove('open'); }
+function togglePanel(pane){ if (panelEl.classList.contains('open') && panelEl.dataset.pane===pane) closePanel(); else openPanel(pane); }
+document.getElementById('listToggle').onclick = ()=>togglePanel('places');
+document.getElementById('locateBtn2').onclick = ()=>{ locatePending(); renderCounts(); };
+document.getElementById('filtersToggle').onclick = ()=>togglePanel('setup');
+document.getElementById('panelClose').onclick = closePanel;
+document.querySelectorAll('.dtab').forEach(t=>t.onclick=()=>openPanel(t.dataset.pane));
+function renderCounts(){
+  const n = S.items.filter(visible).length;
+  document.getElementById('listCount').textContent = S.items.length ? n+(n===1?' place':' places') : 'Places';
+  document.getElementById('placesN').textContent = S.items.length ? n : '';
+  const pend = S.items.filter(i=>i.status==='pending' && i.query).length;
+  const lb = document.getElementById('locateBar'), b2 = document.getElementById('locateBtn2');
+  lb.style.display = (locating || pend) ? '' : 'none';
+  b2.textContent = locating ? '⏹ Stop finding places' : `🔎 Find ${pend} place${pend===1?'':'s'} on the map`;
+  const active = (S.hidden.length?1:0) + (S.dish?1:0) + (S.when?1:0) + (S.list?1:0);
+  document.getElementById('filterBadge').textContent = active || '';
+}
+document.getElementById('listSel').onchange=e=>{ S.list=e.target.value; save(); renderAll(true); };
+document.getElementById('chips').onclick=e=>{ const c=e.target.closest('.chip'); if(!c) return; const k=c.dataset.k;
+  S.hidden = S.hidden.includes(k) ? S.hidden.filter(x=>x!==k) : [...S.hidden,k]; save(); renderAll(false); };
+document.getElementById('tabs').onclick=e=>{ const t=e.target.closest('.tab'); if(!t) return; view=t.dataset.v;
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t)); renderAll(false); };
+document.getElementById('list').onclick=e=>{
+  const row=e.target.closest('.item'); if(!row) return;
+  const it=S.items.find(i=>i.key===row.dataset.k); if(!it) return;
+  if (it.place){ if (isMobile()) closePanel(); const m=markers.get(it.key); if(m) cluster.zoomToShowLayer(m,()=>m.openPopup()); else map.flyTo([it.place.lat,it.place.lng],16); }
+  else openEdit(it.key);
+};
+
+/* ============================================================
+   Instagram collector (runs on instagram.com in the user's own logged-in browser)
+   ============================================================ */
+const COLLECTOR = `// Saved Places Map: Instagram collector. Paste into the console on instagram.com.
+(async () => {
+  const MAX_PAGES = 300, DELAY_MS = 2000, ONLY_REELS = false; // set ONLY_REELS = true to skip photo posts
+  const H = {'X-IG-App-ID':'936619743392459','X-Requested-With':'XMLHttpRequest'};
+  if (!/instagram\\.com$/.test(location.hostname)) { alert('Open instagram.com (logged in) first, then click this again.'); return; }
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;top:16px;right:16px;z-index:999999;background:#1f1d1a;color:#fff;font:14px system-ui;padding:12px 16px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.3)';
+  box.textContent = 'Saved Places Map: collecting your saved posts…'; document.body.appendChild(box);
+  const say = t => { box.textContent = 'Saved Places Map: ' + t; console.log(t); };
+  const out = []; let maxId = '', page = 0;
+  while (page < MAX_PAGES) {
+    const r = await fetch('/api/v1/feed/saved/posts/' + (maxId ? '?max_id=' + encodeURIComponent(maxId) : ''), {headers:H, credentials:'include'});
+    if (!r.ok) { say('Instagram stopped answering (HTTP ' + r.status + '). Saving the ' + out.length + ' collected so far.'); break; }
+    const j = await r.json();
+    for (const it of (j.items || [])) {
+      const m = it.media || it; if (!m || !m.code) continue;
+      const reel = m.product_type === 'clips';
+      if (ONLY_REELS && !reel) continue;
+      const imgs = (m.image_versions2 && m.image_versions2.candidates) || (m.carousel_media && m.carousel_media[0].image_versions2.candidates) || [];
+      const small = imgs.slice().sort((a,b)=>a.width-b.width).find(c=>c.width>=240) || imgs[0];
+      out.push({
+        url: 'https://www.instagram.com/' + (reel ? 'reel' : 'p') + '/' + m.code + '/',
+        isReel: reel, author: m.user && m.user.username, caption: m.caption && m.caption.text,
+        takenAt: m.taken_at, thumb: small && small.url,
+        location: m.location ? {name:m.location.name, lat:m.location.lat, lng:m.location.lng, address:m.location.address, city:m.location.city} : null
+      });
+    }
+    say('page ' + (++page) + ', ' + out.length + ' saved posts so far…');
+    if (!j.more_available || !j.next_max_id) break;
+    maxId = j.next_max_id; await new Promise(res => setTimeout(res, DELAY_MS));
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({format:'savedmap-instagram-v1', exported:new Date().toISOString(), items:out})], {type:'application/json'}));
+  a.download = 'instagram-saved-places.json'; document.body.appendChild(a); a.click(); a.remove();
+  say('done! ' + out.length + ' posts, ' + out.filter(x=>x.location&&x.location.lat!=null).length + ' with a location tag. Check Downloads for instagram-saved-places.json');
+  setTimeout(() => box.remove(), 15000);
+})();`;
+document.getElementById('collector').value = COLLECTOR;
+// Bookmarklet: strip // comments (but not the // inside https://), then URL-encode.
+const FB_COLLECTOR = `(async () => {
+  if (!/facebook\\.com$/.test(location.hostname) || !/\\/saved/.test(location.pathname)) { alert('Open facebook.com/saved first, then click this again.'); return; }
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;top:16px;right:16px;z-index:999999;background:#1f1d1a;color:#fff;font:14px system-ui;padding:12px 16px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:320px';
+  document.body.appendChild(box);
+  const say = t => { box.textContent = 'Saved Places Map: ' + t; };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const unwrap = h => { try { const u = new URL(h, location.href); if (/^l[m]?\\.facebook\\.com$/.test(u.hostname) && u.searchParams.get('u')) return u.searchParams.get('u'); u.searchParams.forEach((v,k)=>{ if (/^(__cft__|__tn__|mibextid|rdid|share_url|__xts__)/.test(k)) u.searchParams.delete(k); }); return u.toString(); } catch(e) { return h; } };
+  const isItem = h => /facebook\\.com\\/(reel\\/|watch|[^/]+\\/videos\\/|[^/]+\\/posts\\/|photo|permalink|story\\.php|share\\/|groups\\/[^/]+\\/(posts|permalink)\\/|events\\/|marketplace\\/item)|fb\\.watch|instagram\\.com\\/(p|reel)\\//.test(h) || (/^https?:/.test(h) && !/facebook\\.com|fbcdn|messenger\\.com/.test(h));
+  const isList = /list_id=|\\/saved\\/(?!$)[^?]/.test(location.href);
+  const heads = [...document.querySelectorAll('[role="main"] h1, [role="main"] h2, [role="main"] [role="heading"]')].map(e => (e.innerText||'').trim()).filter(t => t && t.length < 60 && !/^(saved|all|items|collections?)$/i.test(t));
+  const guess = isList ? (heads[0] || document.title.replace(/\\s*\\|\\s*Facebook$/,'').replace(/^\\(\\d+\\)\\s*/,'')) : 'All saved';
+  const collection = prompt('Which list is this? (It becomes a filter in Saved Places Map)', guess);
+  if (collection === null) { box.remove(); return; }
+  const listName = collection.trim() || guess;
+  const slug = (listName.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'saved');
+  const found = new Map();
+  const harvest = () => {
+    const root = document.querySelector('[role="main"]') || document.body;
+    for (const a of root.querySelectorAll('a[href]')) {
+      const url = unwrap(a.href); if (!isItem(url)) continue;
+      const key = url.split('#')[0].replace(/\\/$/, ''); if (found.has(key)) continue;
+      let c = a, n = 0;
+      while (c.parentElement && n < 8 && (c.innerText || '').trim().length < 40) { c = c.parentElement; n++; }
+      let text = (c.innerText || a.innerText || '').replace(/\\n{2,}/g, '\\n').trim();
+      if (text.length > 800) text = (a.innerText || a.getAttribute('aria-label') || '').trim();
+      const img = c.querySelector('img');
+      const from = text.match(/(?:Saved from|from)\\s+(.+?)['’]s\\s+(?:post|video|reel|photo)/i);
+      found.set(key, {url, isReel: /reel|watch|videos|fb\\.watch/.test(url), author: from ? from[1] : '', caption: text, thumb: img ? img.src : '', collection: listName});
+    }
+  };
+  let still = 0, rounds = 0;
+  while (still < 6 && rounds < 400) {
+    const before = found.size; harvest();
+    say('scrolling… ' + found.size + ' saved items found (leave this tab open)');
+    const links = document.querySelectorAll('[role="main"] a[href]');
+    if (links.length) links[links.length - 1].scrollIntoView({block: 'end'});
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await sleep(1800); rounds++;
+    still = found.size === before ? still + 1 : 0;
+  }
+  harvest();
+  const items = [...found.values()];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({format:'savedmap-facebook-v1', exported:new Date().toISOString(), collection: listName, items})], {type:'application/json'}));
+  a.download = 'facebook-saved-' + slug + '.json'; document.body.appendChild(a); a.click(); a.remove();
+  say('done! ' + items.length + ' items from "' + listName + '". Check Downloads for facebook-saved-' + slug + '.json. Open another list and click again to add it.');
+  setTimeout(() => box.remove(), 15000);
+})();`;
+const toBookmarklet = code => 'javascript:' + encodeURIComponent(code.replace(/(^|\s)\/\/[^\n]*/g, '$1').replace(/\n\s*/g, '\n'));
+document.getElementById('bmkFb').href = toBookmarklet(FB_COLLECTOR);
+document.getElementById('bmkFb').onclick = e => { e.preventDefault(); setStatus('Drag the blue button to your bookmarks bar, then click it on facebook.com/saved.'); };
+const BOOKMARKLET = 'javascript:' + encodeURIComponent(COLLECTOR.replace(/(^|\s)\/\/[^\n]*/g, '$1').replace(/\n\s*/g, '\n'));
+document.getElementById('bmk').href = BOOKMARKLET;
+document.getElementById('bmk').onclick = e => { e.preventDefault(); setStatus('Drag the pink button to your bookmarks bar. Clicking it here does nothing; click it on instagram.com.'); };
+document.getElementById('copyBmk').onclick = async e => {
+  try { await navigator.clipboard.writeText(BOOKMARKLET); e.target.textContent = 'Copied ✓'; }
+  catch(err){ const t=document.getElementById('collector'); t.value=BOOKMARKLET; t.focus(); t.select(); e.target.textContent='Press Ctrl/Cmd+C'; }
+  setTimeout(()=>e.target.textContent='Copy bookmark code',2000);
+};
+document.getElementById('copyCollector').onclick=async e=>{
+  try{ await navigator.clipboard.writeText(COLLECTOR); e.target.textContent='Copied ✓'; }
+  catch(err){ const t=document.getElementById('collector'); t.focus(); t.select(); e.target.textContent='Press Ctrl/Cmd+C'; }
+  setTimeout(()=>e.target.textContent='Copy collector script',2000);
+};
+/* ============================================================
+   Lock screen: unlock / first-time setup on this device
+   ============================================================ */
+function afterLoad(){
+  migrate(); renderAll(true); renderKeyBtn(); if (gkey) enableGoogleBase();
+  if (!S.items.length){ document.getElementById('howto').open = true; openPanel('setup'); }
+  document.getElementById('connectRow').style.display = V.mode==='local' ? '' : 'none';
+  document.getElementById('lockBtn').style.display = V.mode==='unlocked' ? '' : 'none';
+}
+function showLock(view, msg){
+  const el = document.getElementById('lock'); el.classList.add('show');
+  const card = document.getElementById('lockCard');
+  if (view==='unlock'){
+    card.innerHTML = `<div class="lk-logo">📍</div><h2>Saved Places Map</h2><p class="hint">Enter your password to unlock your places.</p>
+      <form id="lkForm"><input id="lkPw" type="password" placeholder="Password" autocomplete="current-password" autofocus>
+      <button class="primary" type="submit">Unlock</button></form>
+      <div id="lkMsg" class="hint" style="color:var(--warn)">${esc(msg||'')}</div>
+      <p class="hint" style="margin-top:14px">Forgot it? <a href="#" id="lkReset">Reset this device</a>. Your places stay safe in GitHub; you'll just paste your token again.</p>`;
+    document.getElementById('lkForm').onsubmit = async e=>{ e.preventDefault();
+      const pw = document.getElementById('lkPw').value; const m = document.getElementById('lkMsg'); m.textContent = 'Unlocking…';
+      try { await unlock(pw); el.classList.remove('show'); }
+      catch(err){ m.textContent = err && err.name==='OperationError' ? 'Wrong password.' : ('Couldn’t unlock: '+(err.message||err)); } };
+    document.getElementById('lkReset').onclick = e=>{ e.preventDefault(); showLock('reset'); };
+  } else if (view==='reset'){
+    card.innerHTML = `<h2>Reset this device?</h2><p class="hint">This removes the saved token, Google key and the offline copy from this browser only. Your places in GitHub are not touched. Then you set up this device again with your GitHub token and a new password.</p>
+      <div class="row" style="justify-content:flex-end;margin-top:12px"><button id="lkBack">Back</button><button class="primary" id="lkDo">Reset this device</button></div>`;
+    document.getElementById('lkBack').onclick = ()=>showLock('unlock');
+    document.getElementById('lkDo').onclick = ()=>{ try { localStorage.removeItem(VAULT_KEY); localStorage.removeItem(CACHE_KEY); } catch(e){} location.reload(); };
+  } else {   // setup
+    const hasLocal = S.items.length;
+    card.innerHTML = `<div class="lk-logo">📍</div><h2>Connect your places</h2>
+      <p class="hint">Your places are kept in a <b>private GitHub repo</b>, so they sync between your phone and laptop and every change is saved with history. This device remembers your token, locked with a password you choose.</p>
+      <form id="suForm">
+        <label class="small">Private data repo</label><input id="suRepo" type="text" value="${esc(V.owner&&V.repo?V.owner+'/'+V.repo:'lostincable/saved-places-data')}" placeholder="owner/repo">
+        <label class="small">GitHub access token <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">(make one)</a></label>
+        <input id="suTok" type="password" placeholder="github_pat_…" autocomplete="off">
+        <details class="hint" style="margin:2px 0 6px"><summary>How to make the token (2 minutes)</summary><ol>
+          <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → Fine-grained token</a>. Name it “Saved Places”. Expiration: up to a year.</li>
+          <li>Repository access → <b>Only select repositories</b> → pick <b>saved-places-data</b> only.</li>
+          <li>Permissions → Repository permissions → <b>Contents: Read and write</b>. Nothing else.</li>
+          <li>Generate token → copy it here. GitHub shows it once.</li></ol></details>
+        <label class="small">Choose a password for this device</label><input id="suPw" type="password" autocomplete="new-password" placeholder="At least 8 characters">
+        <input id="suPw2" type="password" autocomplete="new-password" placeholder="Type it again">
+        <button class="primary" type="submit" style="margin-top:6px">Connect &amp; lock</button>
+      </form>
+      <div id="suMsg" class="hint">${esc(msg||'')}</div>
+      ${hasLocal?`<p class="hint">The ${hasLocal} places already in this browser will be added to your repo.</p>`:''}
+      <p class="hint" style="margin-top:10px"><a href="#" id="suSkip">Not now: use on this device only</a></p>`;
+    document.getElementById('suForm').onsubmit = async e=>{ e.preventDefault();
+      const m = document.getElementById('suMsg'); m.style.color='';
+      const [owner, repo] = document.getElementById('suRepo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'').split('/');
+      const token = document.getElementById('suTok').value.trim(), pw = document.getElementById('suPw').value, pw2 = document.getElementById('suPw2').value;
+      const fail = t => { m.style.color='var(--warn)'; m.textContent = t; };
+      if (!owner || !repo) return fail('Enter the repo as owner/name, e.g. lostincable/saved-places-data.');
+      if (!token) return fail('Paste your GitHub token.');
+      if (pw.length < 8) return fail('Use a password of at least 8 characters.');
+      if (pw !== pw2) return fail('The two passwords don’t match.');
+      m.textContent = 'Checking access to '+owner+'/'+repo+'…';
+      try { await setupDevice(owner, repo, token, pw); document.getElementById('lock').classList.remove('show'); }
+      catch(err){ fail(err.message||String(err)); }
+    };
+    document.getElementById('suSkip').onclick = e=>{ e.preventDefault(); try{ localStorage.setItem('spm-local-ok','1'); }catch(_){} document.getElementById('lock').classList.remove('show'); };
+  }
+}
+async function unlock(pw){
+  const v = JSON.parse(localStorage.getItem(VAULT_KEY));
+  const salt = b64dec(v.salt), key = await deriveKey(pw, salt);
+  const sec = await decJSON(key, v.secrets);                 // throws OperationError on a wrong password
+  Object.assign(V, {key, salt, token:sec.token, owner:sec.owner, repo:sec.repo, path:sec.path||'places.json', mode:'unlocked'});
+  gkey = sec.gkey || '';
+  try { const c = localStorage.getItem(CACHE_KEY); if (c) S = Object.assign(freshS(), await decJSON(key, JSON.parse(c))); } catch(e){}
+  afterLoad(); setSync('syncing');
+  await syncDown();
+}
+async function setupDevice(owner, repo, token, pw){
+  Object.assign(V, {token, owner, repo, path:'places.json'});
+  const r = await gh(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`);
+  if (!r.ok) throw new Error(await ghErr(r));
+  const info = await r.json();
+  if (!info.private) throw new Error(owner+'/'+repo+' is PUBLIC, so anyone could read your places. Make it private (repo Settings → General → Danger zone → Change visibility) or use another repo.');
+  if (info.permissions && info.permissions.push === false) throw new Error('This token can read but not write '+owner+'/'+repo+'. Give it “Contents: Read and write”.');
+  V.salt = crypto.getRandomValues(new Uint8Array(16));
+  V.key = await deriveKey(pw, V.salt);
+  const local = S;                                          // anything already in this browser
+  V.mode = 'unlocked';
+  await saveVaultSecrets();
+  try { localStorage.removeItem(GKEY_STORE); localStorage.removeItem(KEY); } catch(e){}
+  const remote = await pullRemote().catch(e=>{ throw e; });
+  S = remote && remote.data ? mergeData(local, remote.data) : local;
+  afterLoad();
+  save();                                                   // writes encrypted cache + commits to GitHub
+  setStatus('🔒 Connected to '+owner+'/'+repo+'. Your places now sync, and this device is locked with your password.');
+}
+document.getElementById('lockBtn').onclick = async ()=>{ if (V.dirty){ setStatus('Saving before locking…'); await flush(); } location.reload(); };
+document.getElementById('connectBtn').onclick = ()=>showLock('setup');
+
+if (V.mode==='locked') showLock('unlock');
+else {
+  afterLoad();
+  let ok = false; try { ok = !!localStorage.getItem('spm-local-ok'); } catch(e){}
+  if (!ok && location.protocol.startsWith('http')) showLock('setup');    // on the website, offer to connect first
+}
+</script>
+</body>
+</html>
