@@ -278,7 +278,8 @@
     .quick{padding:2px 0 6px}
     .quick .near-q{display:flex;gap:6px}
     .quick .near-q .bar-btn,.quick .near-q .bar-sel{height:34px;background:#fff;box-shadow:0 2px 8px rgba(28,27,25,.13);border-radius:999px;font-size:13px;max-width:44vw}
-    #panel{top:auto;left:0;right:0;bottom:0;width:auto;height:min(84vh, calc(100vh - var(--topH, 108px) - 18px));border-radius:20px 20px 0 0}
+    /* anchor the sheet's TOP below the search bar + chips; iOS counts 100vh as taller than what you can see */
+    #panel{top:max(calc(var(--topH, 108px) + 10px), 14dvh);left:0;right:0;bottom:0;width:auto;height:auto;border-radius:20px 20px 0 0}
     .grab{display:block;width:44px;height:5px;border-radius:5px;background:#d9d3ca;margin:8px auto 0;cursor:pointer}
     .drawer-head{padding-top:4px}
     .row2{grid-template-columns:52px 1fr auto;padding:10px 14px}
