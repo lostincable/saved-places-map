@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Saved Places Map</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
@@ -127,7 +127,7 @@
   .hint{font-size:12px;color:var(--muted);margin-top:6px}
   .picking #map{cursor:crosshair}
 
-  @media (max-width:760px){
+  @media (max-width:900px){
     #topbar{top:8px;left:8px;right:8px;gap:6px}
     .searchbox{order:-1;flex:1 1 100%;max-width:none}
     .tb{height:38px;font-size:12.5px;padding:0 9px}
@@ -249,6 +249,9 @@
   .leaflet-bar,.leaflet-control-layers{border:0 !important;box-shadow:var(--shadow) !important;border-radius:12px !important;overflow:hidden}
 
   .searchbox input{background:transparent !important;border-radius:0 !important;height:100%;box-shadow:none !important}
+  html,body{overflow:hidden;overscroll-behavior:none;width:100%;position:fixed;inset:0}
+  #panel{top:calc(var(--topH, 108px) + 14px)}
+  @media (pointer:coarse){ input, select, textarea{font-size:16px !important} }   /* iPhone/iPad zoom in on smaller text boxes */
   #locateBtn2{position:relative;overflow:hidden}
   #locateBtn2.running{background:var(--chip) !important;border-color:var(--chip) !important;color:var(--ink);justify-content:space-between;font-weight:600}
   #locateBtn2 .lp-bar{position:absolute;left:0;top:0;bottom:0;width:var(--p);background:rgba(232,89,12,.16);transition:width .3s}
@@ -259,7 +262,7 @@
   .sub-l{font-size:12px;font-weight:700;color:var(--ink);margin:12px 0 6px}
   .sub-l:first-child{margin-top:0}
   .sub-l span{font-weight:400;color:var(--muted)}
-  @media (max-width:760px){
+  @media (max-width:900px){
     body.panel-open #status{display:none}
     #topbar{top:max(8px, env(safe-area-inset-top));left:8px;right:8px;gap:6px}
     .bar{flex-wrap:nowrap;padding:4px;gap:2px;border-radius:14px}
@@ -275,7 +278,7 @@
     .quick{padding:2px 0 6px}
     .quick .near-q{display:flex;gap:6px}
     .quick .near-q .bar-btn,.quick .near-q .bar-sel{height:34px;background:#fff;box-shadow:0 2px 8px rgba(28,27,25,.13);border-radius:999px;font-size:13px;max-width:44vw}
-    #panel{top:auto;left:0;right:0;bottom:0;width:auto;height:84vh;border-radius:20px 20px 0 0}
+    #panel{top:auto;left:0;right:0;bottom:0;width:auto;height:min(84vh, calc(100vh - var(--topH, 108px) - 18px));border-radius:20px 20px 0 0}
     .grab{display:block;width:44px;height:5px;border-radius:5px;background:#d9d3ca;margin:8px auto 0;cursor:pointer}
     .drawer-head{padding-top:4px}
     .row2{grid-template-columns:52px 1fr auto;padding:10px 14px}
@@ -1742,7 +1745,7 @@ let showAllDishes = false;
 // The chip row under the search bar: category · meal time · top dishes. One of each kind at a time.
 function placeNear(){
   const nb = document.getElementById('nearBox'), bar = document.querySelector('.bar'), slot = document.getElementById('nearSlot');
-  if (window.innerWidth <= 760 && slot){ if (nb.parentNode!==slot) slot.appendChild(nb); nb.classList.add('in-quick'); }
+  if (window.innerWidth <= 900 && slot){ if (nb.parentNode!==slot) slot.appendChild(nb); nb.classList.add('in-quick'); }
   else { if (nb.parentNode!==bar) bar.insertBefore(nb, document.getElementById('syncBadge')); nb.classList.remove('in-quick'); }
 }
 window.addEventListener('resize', ()=>{ clearTimeout(window.__rq); window.__rq = setTimeout(renderQuick, 150); });
@@ -1757,7 +1760,7 @@ function renderQuick(){
   if (S.dish && !S.dish.startsWith('c:') && !dishes.includes(S.dish)) dishes.unshift(S.dish);
   const dsh = dishes.map(d=>`<button class="qc ${S.dish===d?'on':''}" data-dish="${d}">${DISH_BY[d][1]} ${DISH_BY[d][2]}</button>`);
   const clear = (S.cat||S.when||S.dish) ? `<button class="qc clear" data-clear="1">✕ Clear</button>` : '';
-  document.getElementById('quick').innerHTML = (window.innerWidth<=760 ? '<span class="near-q" id="nearSlot"></span>' : '') + clear + cats.join('') + (whens.length?'<i class="sep"></i>'+whens.join(''):'') + (dsh.length?'<i class="sep"></i>'+dsh.join(''):'') + `<button class="qc more" data-more="1">More filters…</button>`;
+  document.getElementById('quick').innerHTML = (window.innerWidth<=900 ? '<span class="near-q" id="nearSlot"></span>' : '') + clear + cats.join('') + (whens.length?'<i class="sep"></i>'+whens.join(''):'') + (dsh.length?'<i class="sep"></i>'+dsh.join(''):'') + `<button class="qc more" data-more="1">More filters…</button>`;
   placeNear();
 }
 document.getElementById('quick').onclick = e=>{
@@ -2211,8 +2214,14 @@ document.getElementById('searchClear').onclick = ()=>{
    Drawer: list of places / filters & import, over the map
    ============================================================ */
 const panelEl = document.getElementById('panel');
-const isMobile = () => window.innerWidth <= 760;
-function panelCovers(){ const p = document.getElementById('panel'); return p.classList.contains('open') && window.innerWidth > 760; }
+const isMobile = () => window.innerWidth <= 900;
+// keep the panel just under the search bar + chip row, whatever their height
+(()=>{ const tb = document.getElementById('topbar');
+  const setH = () => document.documentElement.style.setProperty('--topH', Math.ceil(tb.getBoundingClientRect().bottom) + 'px');
+  setH(); if (window.ResizeObserver) new ResizeObserver(setH).observe(tb); window.addEventListener('resize', setH); })();
+function panelCovers(){ const p = document.getElementById('panel'); return p.classList.contains('open') && window.innerWidth > 900; }
+// if a phone or tablet zoomed or scrolled the page anyway, put it back
+window.addEventListener('focusout', ()=>{ if (window.scrollX || window.scrollY) window.scrollTo(0,0); });
 function openPanel(pane){
   panelEl.classList.add('open'); document.body.classList.add('panel-open');
   document.querySelectorAll('.dtab').forEach(t=>t.classList.toggle('on', t.dataset.pane===pane));
