@@ -56,6 +56,7 @@
   #lock form{display:flex;flex-direction:column;gap:8px;margin-top:10px}
   #lock input[type=text],#lock input[type=password]{width:100%;font-size:15px;padding:10px 12px}
   #lock .primary{justify-content:center;padding:10px}
+  #lock .remember{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:13px;margin:2px 0}
   .lk-logo{font-size:34px}
   #syncBadge[data-state=error]{color:var(--warn)}
   #syncBadge{font-weight:500;font-size:12.5px}
@@ -2392,19 +2393,20 @@ function showLock(view, msg){
   if (view==='unlock'){
     card.innerHTML = `<div class="lk-logo">📍</div><h2>Saved Places Map</h2><p class="hint">Enter your password to unlock your places.</p>
       <form id="lkForm"><input id="lkPw" type="password" placeholder="Password" autocomplete="current-password" autofocus>
+<label class="small remember"><input type="checkbox" id="lkRem" checked> Keep me unlocked on this device for 30 days</label>
       <button class="primary" type="submit">Unlock</button></form>
       <div id="lkMsg" class="hint" style="color:var(--warn)">${esc(msg||'')}</div>
       <p class="hint" style="margin-top:14px">Forgot it? <a href="#" id="lkReset">Reset this device</a>. Your places stay safe in GitHub; you'll just paste your token again.</p>`;
     document.getElementById('lkForm').onsubmit = async e=>{ e.preventDefault();
       const pw = document.getElementById('lkPw').value; const m = document.getElementById('lkMsg'); m.textContent = 'Unlocking…';
-      try { await unlock(pw); el.classList.remove('show'); }
+      try { await unlock(pw); el.classList.remove('show'); if (document.getElementById('lkRem').checked) await rememberKey(); else await forgetKey(); }
       catch(err){ m.textContent = err && err.name==='OperationError' ? 'Wrong password.' : ('Couldn’t unlock: '+(err.message||err)); } };
     document.getElementById('lkReset').onclick = e=>{ e.preventDefault(); showLock('reset'); };
   } else if (view==='reset'){
     card.innerHTML = `<h2>Reset this device?</h2><p class="hint">This removes the saved token, Google key and the offline copy from this browser only. Your places in GitHub are not touched. Then you set up this device again with your GitHub token and a new password.</p>
       <div class="row" style="justify-content:flex-end;margin-top:12px"><button id="lkBack">Back</button><button class="primary" id="lkDo">Reset this device</button></div>`;
     document.getElementById('lkBack').onclick = ()=>showLock('unlock');
-    document.getElementById('lkDo').onclick = ()=>{ try { localStorage.removeItem(VAULT_KEY); localStorage.removeItem(CACHE_KEY); } catch(e){} location.reload(); };
+    document.getElementById('lkDo').onclick = async ()=>{ await forgetKey(); try { localStorage.removeItem(VAULT_KEY); localStorage.removeItem(CACHE_KEY); } catch(e){} location.reload(); };
   } else {   // setup
     const hasLocal = S.items.length;
     card.innerHTML = `<div class="lk-logo">📍</div><h2>Connect your places</h2>
@@ -2420,6 +2422,7 @@ function showLock(view, msg){
           <li>Generate token → copy it here. GitHub shows it once.</li></ol></details>
         <label class="small">Choose a password for this device</label><input id="suPw" type="password" autocomplete="new-password" placeholder="At least 8 characters">
         <input id="suPw2" type="password" autocomplete="new-password" placeholder="Type it again">
+<label class="small remember"><input type="checkbox" id="suRem" checked> Keep me unlocked on this device for 30 days</label>
         <button class="primary" type="submit" style="margin-top:6px">Connect &amp; lock</button>
       </form>
       <div id="suMsg" class="hint">${esc(msg||'')}</div>
@@ -2435,15 +2438,36 @@ function showLock(view, msg){
       if (pw.length < 8) return fail('Use a password of at least 8 characters.');
       if (pw !== pw2) return fail('The two passwords don’t match.');
       m.textContent = 'Checking access to '+owner+'/'+repo+'…';
-      try { await setupDevice(owner, repo, token, pw); document.getElementById('lock').classList.remove('show'); }
+      try { await setupDevice(owner, repo, token, pw); document.getElementById('lock').classList.remove('show'); if (document.getElementById('suRem').checked) await rememberKey(); }
       catch(err){ fail(err.message||String(err)); }
     };
     document.getElementById('suSkip').onclick = e=>{ e.preventDefault(); try{ localStorage.setItem('spm-local-ok','1'); }catch(_){} document.getElementById('lock').classList.remove('show'); };
   }
 }
+/* "Keep me unlocked": the unlock key is kept in this browser's IndexedDB as a non-extractable CryptoKey.
+   Page code can use it to decrypt, but the key itself can never be read out or copied. 🔒 Lock deletes it. */
+const REMEMBER_DAYS = 30;
+function idb(){ return new Promise((res,rej)=>{ const r = indexedDB.open('spm', 1); r.onupgradeneeded = ()=>r.result.createObjectStore('k'); r.onsuccess = ()=>res(r.result); r.onerror = ()=>rej(r.error); }); }
+async function idbDo(mode, fn){ const db = await idb(); return new Promise((res,rej)=>{ const tx = db.transaction('k', mode); const st = tx.objectStore('k'); const r = fn(st); tx.oncomplete = ()=>res(r && r.result); tx.onerror = ()=>rej(tx.error); }); }
+async function rememberKey(){ try { await idbDo('readwrite', st=>st.put({key:V.key, salt:b64enc(V.salt), exp:Date.now()+REMEMBER_DAYS*864e5}, 'unlock')); } catch(e){} }
+async function forgetKey(){ try { await idbDo('readwrite', st=>st.delete('unlock')); } catch(e){} }
+async function tryRemembered(){
+  try {
+    const rec = await idbDo('readonly', st=>st.get('unlock'));
+    if (!rec || !rec.key || rec.exp < Date.now()){ if (rec) await forgetKey(); return false; }
+    const v = JSON.parse(localStorage.getItem(VAULT_KEY));
+    if (!v || v.salt !== rec.salt){ await forgetKey(); return false; }      // device was reset or re-set-up
+    await unlockWithKey(rec.key, b64dec(v.salt), v);
+    await rememberKey();                                                     // another 30 days from now
+    return true;
+  } catch(e){ return false; }
+}
 async function unlock(pw){
   const v = JSON.parse(localStorage.getItem(VAULT_KEY));
   const salt = b64dec(v.salt), key = await deriveKey(pw, salt);
+  await unlockWithKey(key, salt, v);
+}
+async function unlockWithKey(key, salt, v){
   const sec = await decJSON(key, v.secrets);                 // throws OperationError on a wrong password
   Object.assign(V, {key, salt, token:sec.token, owner:sec.owner, repo:sec.repo, path:sec.path||'places.json', mode:'unlocked'});
   gkey = sec.gkey || '';
@@ -2470,10 +2494,14 @@ async function setupDevice(owner, repo, token, pw){
   save();                                                   // writes encrypted cache + commits to GitHub
   setStatus('🔒 Connected to '+owner+'/'+repo+'. Your places now sync, and this device is locked with your password.');
 }
-document.getElementById('lockBtn').onclick = async ()=>{ if (V.dirty){ setStatus('Saving before locking…'); await flush(); } location.reload(); };
+document.getElementById('lockBtn').onclick = async ()=>{ if (V.dirty){ setStatus('Saving before locking…'); await flush(); } await forgetKey(); location.reload(); };
 document.getElementById('connectBtn').onclick = ()=>showLock('setup');
 
-if (V.mode==='locked') showLock('unlock');
+if (V.mode==='locked'){
+  document.getElementById('lock').classList.add('show');
+  document.getElementById('lockCard').innerHTML = '<div class="lk-logo">📍</div><p class="hint">Opening your places…</p>';
+  tryRemembered().then(ok=>{ if (ok) document.getElementById('lock').classList.remove('show'); else showLock('unlock'); });
+}
 else {
   afterLoad();
   let ok = false; try { ok = !!localStorage.getItem('spm-local-ok'); } catch(e){}
